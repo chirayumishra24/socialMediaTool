@@ -8,6 +8,7 @@
  */
 
 import { assertAccountId, getAccountById, parseAccountId } from "../accounts";
+import { parseUsageHeaders, usageBlockMs } from "./publish-rules";
 
 const GRAPH_API_BASE = "https://graph.facebook.com";
 const DEFAULT_GRAPH_VERSION = "v22.0";
@@ -36,8 +37,9 @@ const rateLimitCounters = {};
 function getAccountRateLimitCounters(accountId) {
   if (!rateLimitCounters[accountId]) {
     rateLimitCounters[accountId] = {
-      instagram: { count: 0, windowStart: Date.now() },
-      facebook: { count: 0, windowStart: Date.now() },
+      // blockedUntil comes from Meta's own usage headers (recordUsageHeaders).
+      instagram: { count: 0, windowStart: Date.now(), blockedUntil: 0 },
+      facebook: { count: 0, windowStart: Date.now(), blockedUntil: 0 },
     };
   }
   return rateLimitCounters[accountId];
@@ -172,6 +174,11 @@ export function checkRateLimit(platform, accountId) {
   const now = Date.now();
   const elapsed = now - counter.windowStart;
 
+  // Meta's headers are authoritative across instances; the local counter is not.
+  if (counter.blockedUntil > now) {
+    return { allowed: false, remaining: 0, resetsIn: counter.blockedUntil - now, source: "meta-usage-header" };
+  }
+
   // Reset window if expired
   if (elapsed >= limit.windowMs) {
     counter.count = 0;
@@ -196,6 +203,29 @@ export function trackApiCall(platform, accountId) {
   const counters = getAccountRateLimitCounters(accountId);
   const counter = counters[platform];
   if (counter) counter.count += 1;
+}
+
+/**
+ * Record Meta's usage headers from a Graph response. When usage nears the
+ * limit (or Meta reports a regain time), further calls for this platform and
+ * account are refused locally until then — before Meta starts refusing them
+ * itself, which can block the app for an hour.
+ *
+ * @param {"instagram"|"facebook"} platform
+ * @param {string} accountId
+ * @param {Response} response
+ */
+export function recordUsageHeaders(platform, accountId, response) {
+  const usage = parseUsageHeaders(response?.headers);
+  const blockMs = usageBlockMs(usage);
+  if (!blockMs) return;
+  const counter = getAccountRateLimitCounters(accountId)[platform];
+  if (!counter) return;
+  counter.blockedUntil = Math.max(counter.blockedUntil || 0, Date.now() + blockMs);
+  console.warn(
+    `[Meta Usage] [${accountId}] ${platform} at ${usage.maxPercent}% of allowance` +
+    `${usage.regainMinutes ? `, Meta says regain in ${usage.regainMinutes} min` : ""} — pausing calls for ${Math.ceil(blockMs / 60000)} min.`
+  );
 }
 
 export { REQUIRED_SCOPES, RATE_LIMITS, GRAPH_API_BASE, DEFAULT_GRAPH_VERSION };

@@ -280,9 +280,27 @@ only; `*/5 * * * *` needs Pro. On Hobby, either upgrade or point an external
 pinger (cron-job.org, GitHub Actions) at `/api/cron/publish-due` with the
 secret.
 
-`executeScheduledPost` re-validates the media URL before calling Meta, because
-rows queued before that validation existed still hold `blob:` handles. Those are
-marked `failed` with the reason rather than producing an opaque Graph error.
+**Row lifecycle: `scheduled → publishing → published | partial | failed`.**
+
+- **Claim is atomic.** `executeScheduledPost` moves a row from `scheduled` to
+  `publishing` inside a Firestore transaction (`transitionPost`). Overlapping
+  sweeps are normal — cron fires every 5 min and a sweep may run longer — and
+  only one of them can claim a row. The loser reports it as `skipped`.
+- **Only `scheduled` is ever claimed.** `failed` and `partial` rows are never
+  retried automatically: part of the post may already be live, and posting twice
+  is worse than not posting. `claimBlocker()` in `publish-rules.js` is the rule.
+- **`partial`** means some platforms have the post. `errors: [{ platform, error }]`
+  says which did not; `results` holds the permalinks of the ones that did.
+- **Interrupted runs.** A row left in `publishing` for more than 15 minutes (the
+  function died mid-publish) is marked `failed` with `interrupted: true` and a
+  message saying it may already be live. Not retried.
+- **Time budget.** A sweep stops *starting* posts after ~150s (a video post is
+  estimated at 260s, an image post at 60s); the rest stay `scheduled` and are
+  reported as `deferred`. The first due post always runs.
+- **Re-validation.** The claimed row goes through `validatePublishPayload` again,
+  because rows queued before validation existed can hold `blob:` handles. Those
+  fail with the reason, without calling Meta.
+- A row in `publishing` cannot be deleted (409).
 
 ## Publishing Media
 
@@ -298,20 +316,39 @@ directly. Three consequences:
 2. **A picked file must be hosted first.** `POST /api/media/upload` puts it in
    Firebase Storage (`social-media/<accountId>/…`), calls `makePublic()`, and
    returns a `storage.googleapis.com` URL. That URL is what goes to
-   `/api/meta/publish`.
+   `/api/meta/publish`. **Vercel refuses request bodies over 4.5 MB**, so files
+   over 4 MB take the direct path instead: JSON `{ action: "sign" }` returns a
+   15-minute signed PUT URL under `social-media/<accountId>/incoming/`, the
+   browser PUTs the file to Storage, and `{ action: "finalize", path }` checks
+   type and size, converts images, and makes it public. This needs bucket CORS —
+   `docs/storage-cors.md`. `finalize` only accepts the caller's own `incoming/`
+   prefix.
 3. **Instagram accepts JPEG only.** PNG and WebP are rejected at container
    creation, so `uploadPublicMedia()` converts with `sharp` (and caps width at
    1440). Feed aspect ratio must land between 0.8 and 1.91; outside that range
    the upload returns `aspectWarning` rather than blocking, since a
    Facebook-only post is not subject to the rule.
 
-Facebook is more forgiving — `publishToFacebook` posts a message with an
-optional image — which is why an Instagram-only failure is the common symptom.
+**Media kinds.** `normalizeMedia()` in `publish-rules.js` turns the payload
+(`mediaUrl`, or `mediaUrls` + `mediaType`) into one of `none | image | video |
+carousel`. An explicit `mediaType` wins; otherwise a single URL is a video only
+when its path ends in `.mp4/.mov/.m4v`.
 
-`/api/meta/publish` returns `errors: [{ platform, error }]` on partial or total
-failure. Show that array, not the status code: the per-platform reason is what
-tells you whether Meta could not fetch the media, the token expired, or the
-aspect ratio was refused.
+| Kind | Instagram | Facebook Page |
+|---|---|---|
+| image | container `image_url` | `/photos` |
+| video | container `media_type=REELS`, `video_url` (polled up to 240s) | `/videos` `file_url` on graph-video host |
+| carousel (2–10) | child containers `is_carousel_item`, then `media_type=CAROUSEL` | unpublished `/photos` + `/feed` `attached_media` — **images only** |
+| none | refused | `/feed` text post |
+
+Before creating an Instagram container the publisher reads
+`/{ig-id}/content_publishing_limit` and refuses when the 24-hour API publishing
+quota is used up (a carousel counts as one post).
+
+`/api/meta/publish` returns `outcome: "published" | "partial"` with `ok: true`,
+or `outcome: "failed"` with `ok: false` and status 502. All carry
+`errors: [{ platform, error }]`. Show that array, not the status code — and on
+`partial`, tell the user not to re-publish to the platforms that already have it.
 
 ## Format Playbook
 
@@ -319,16 +356,17 @@ What the platform actually supports, and what each format is optimized for.
 
 | Format | Detected as | Metrics that matter | Publishable |
 |---|---|---|---|
-| **Reel** | `media_product_type = REELS` | reach, saves, shares, plays, avg watch time, total watch time | yes (needs media URL) |
-| **Carousel** | `media_type = CAROUSEL_ALBUM` | saves, reach, total interactions | yes (needs media URL) |
+| **Reel** | `media_product_type = REELS` | reach, saves, shares, plays, avg watch time, total watch time | yes — one video URL |
+| **Carousel** | `media_type = CAROUSEL_ALBUM` | saves, reach, total interactions | yes — 2–10 URLs (Facebook: images only) |
 | **Static** | everything else | saves, reach, total interactions | yes (needs media URL) |
 | **Story** | — | — | **no** |
 
 **Story is a gap, not a feature.** The calendar agent can emit `"Story"` entries
 and the calendar UI has an icon for them, but `publisher.js` has no Story path
 and the insights pipeline never labels a post `Story`. A Story entry can be
-planned and never scheduled, published, or measured. Treat it as a planning-only
-annotation until a Story publish path exists.
+planned and never scheduled, published, or measured. The calendar shows Story
+entries as "Plan only" and refuses to schedule them; keep it that way until a
+Story publish path exists.
 
 Optimization targets, from `writer-agent.js`:
 
@@ -353,9 +391,9 @@ schema *and* in `parseCalendarResponse`, or it is silently dropped. If the UI
 should edit it, add it to the edit modal in `ContentCalendar.jsx`.
 
 **Add a platform.** `SUPPORTED_PLATFORMS` + `validatePublishPayload` in
-`publisher.js`, a publish function, a branch in `publishToMultiplePlatforms`,
-and a branch in `executeScheduledPost` (scheduler has its own switch — keep the
-two in step).
+`publish-rules.js`, a publish function in `publisher.js`, and a branch in
+`publishToMultiplePlatforms`. The scheduler publishes through
+`publishToMultiplePlatforms` too, so there is no second switch to keep in step.
 
 **Add a per-account setting.** `ACCOUNTS` in `accounts.js`, with literal
 Tailwind strings under `ui`, an env prefix under `metaEnvPrefix`, and a
@@ -369,8 +407,11 @@ letting the model invent them.
 is the token valid (`getValidAccessToken` throws with code 190 on expiry —
 `graphRequest` flags it as `metaTokenExpired`); has the rate limit tripped
 (IG 200/hr, FB 4800/day, counted **in memory per instance**, so the count resets
-on restart and undercounts across instances); is `accountId` actually reaching
-`graphRequest`.
+on restart and undercounts across instances — but `recordUsageHeaders()` also
+reads Meta's `X-App-Usage` / `X-Business-Use-Case-Usage` / `X-Page-Usage` on
+every Graph response and pauses that platform for the account at 95% or for
+Meta's own `estimated_time_to_regain_access`; look for `[Meta Usage]` in the
+log); is `accountId` actually reaching `graphRequest`.
 
 ## Before You Touch Publishing
 
@@ -378,8 +419,11 @@ on restart and undercounts across instances); is `accountId` actually reaching
 - `POST /api/meta/schedule` writes to the shared `scheduled_posts` collection.
 - `GET /api/meta/schedule?check=true` publishes everything already due, **across
   all accounts** (`getScheduledPosts(null)`). Never call it to "test the endpoint".
-- No `vercel.json` cron exists in this repo, so nothing calls `?check=true` on a
-  schedule. Queued posts wait until something external pings it.
+- `GET /api/cron/publish-due` (with `CRON_SECRET`) does the same, and is what
+  `vercel.json` schedules. Never call either against a server that has real
+  Meta tokens. To test a sweep locally, run `next start` with every `FIREBASE_*`,
+  `META_*` and `CCIS_META_*` variable blanked and a media URL on
+  `example.invalid`: the sweep then stops at "No valid Meta access token".
 - Safe to exercise freely: every `GET`, and any `POST` you expect to be rejected
   by `validatePublishPayload`.
 

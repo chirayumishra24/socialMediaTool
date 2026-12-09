@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { uploadPublicMedia } from "@/lib/meta/media-upload";
+import { uploadPublicMedia, createDirectUpload, finalizeDirectUpload } from "@/lib/meta/media-upload";
 import { parseAccountId } from "@/lib/accounts";
 import { requireSession } from "@/lib/auth/session";
 
@@ -20,6 +20,30 @@ export async function POST(req) {
   if (auth.response) return auth.response;
 
   try {
+    // Large files never pass through this function (Vercel caps request bodies
+    // at 4.5 MB): the browser asks for a signed URL, PUTs the file straight to
+    // Storage, then asks us to finalize it.
+    if ((req.headers.get("content-type") || "").includes("application/json")) {
+      const body = await req.json().catch(() => ({}));
+      const accountId = parseAccountId(body.accountId);
+      if (!accountId) {
+        return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+      }
+      if (body.action === "sign") {
+        const signed = await createDirectUpload(
+          { name: String(body.name || ""), type: String(body.type || ""), size: Number(body.size) || 0 },
+          accountId
+        );
+        return NextResponse.json({ ok: true, ...signed });
+      }
+      if (body.action === "finalize") {
+        const result = await finalizeDirectUpload(body.path, accountId);
+        console.log(`[Media Upload] [${accountId}] Finalized direct upload ${result.path} (${result.size} bytes)`);
+        return NextResponse.json({ ok: true, ...result });
+      }
+      return NextResponse.json({ ok: false, error: 'action must be "sign" or "finalize"' }, { status: 400 });
+    }
+
     const form = await req.formData().catch(() => null);
     if (!form) {
       return NextResponse.json(
@@ -46,7 +70,7 @@ export async function POST(req) {
     console.error("[Media Upload]", message);
 
     // Configuration and validation problems are the caller's to fix.
-    const status = /not configured|Unsupported file type|limit is|No file/i.test(message) ? 400 : 500;
+    const status = /not configured|Unsupported file type|limit is|No file|Unknown upload path|Upload not found|only accepts JPEG/i.test(message) ? 400 : 500;
     return NextResponse.json({ ok: false, error: message }, { status });
   }
 }

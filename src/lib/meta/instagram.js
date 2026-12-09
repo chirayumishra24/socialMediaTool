@@ -1,6 +1,6 @@
 import { computeAnalytics } from "../crawlers/profile-scraper";
 import { getValidAccessToken, getInstagramAccountId } from "./meta-auth";
-import { buildGraphUrl, checkRateLimit, trackApiCall } from "./meta-config";
+import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 
 const MEDIA_PAGE_LIMIT = 50;
 const MAX_MEDIA_PAGES = 5;
@@ -76,6 +76,7 @@ export async function graphRequest(path, params = {}, accountId) {
     },
     cache: "no-store",
   });
+  recordUsageHeaders("instagram", accountId, response);
 
   const payload = await response.json().catch(() => ({}));
 

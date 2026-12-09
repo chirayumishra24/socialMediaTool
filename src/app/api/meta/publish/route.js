@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { publishToMultiplePlatforms, validatePublishPayload } from "@/lib/meta/publisher";
+import { publishToMultiplePlatforms } from "@/lib/meta/publisher";
+import { validatePublishPayload, publishOutcome, describeErrors } from "@/lib/meta/publish-rules";
 import { parseAccountId } from "@/lib/accounts";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // IG publishing status polling can take some time
+export const maxDuration = 300; // Reels transcode for minutes before they can be published
 
 /**
  * POST /api/meta/publish — Publish content immediately to Instagram and/or Facebook Page.
@@ -15,13 +16,13 @@ export async function POST(req) {
   if (auth.response) return auth.response;
 
   try {
-    const { caption, platforms, mediaUrl, accountId } = await req.json().catch(() => ({}));
+    const { caption, platforms, mediaUrl, mediaUrls, mediaType, accountId } = await req.json().catch(() => ({}));
     const acctId = parseAccountId(accountId);
     if (!acctId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
 
-    const invalid = validatePublishPayload({ caption, platforms, mediaUrl });
+    const invalid = validatePublishPayload({ caption, platforms, mediaUrl, mediaUrls, mediaType });
     if (invalid) {
       return NextResponse.json({ ok: false, error: invalid }, { status: 400 });
     }
@@ -30,25 +31,23 @@ export async function POST(req) {
       caption,
       platforms,
       mediaUrl,
+      mediaUrls,
+      mediaType,
       accountId: acctId,
     });
+    const outcome = publishOutcome(response.results, response.errors);
 
-    if (response.errors?.length === platforms.length) {
+    if (outcome === "failed") {
+      // 502: Meta refused; the request itself was valid.
       return NextResponse.json(
-        {
-          ok: false,
-          error: "All platform publishing attempts failed",
-          errors: response.errors,
-        },
-        { status: 500 }
+        { ok: false, outcome, error: `Nothing was published. ${describeErrors(response.errors)}`, ...response },
+        { status: 502 }
       );
     }
 
-    return NextResponse.json({
-      ok: true,
-      message: "Publishing complete",
-      ...response,
-    });
+    // "partial" is still ok: true — some platforms have the post, so the client
+    // must not offer a blind retry. It shows `errors` for the ones that failed.
+    return NextResponse.json({ ok: true, outcome, ...response });
   } catch (error) {
     const message = error.message || "Failed to publish content";
     console.error("[Meta Publish API]", message);

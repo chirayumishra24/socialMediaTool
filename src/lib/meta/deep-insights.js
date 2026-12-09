@@ -11,7 +11,7 @@
  */
 
 import { graphRequest, getInstagramSyncConfig } from "./instagram";
-import { buildGraphUrl, checkRateLimit, trackApiCall } from "./meta-config";
+import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 import { getFacebookPageCredentials } from "./meta-auth";
 
 // ─── Concurrency ───────────────────────────────────────────────
@@ -481,6 +481,7 @@ export async function fetchFacebookDeepInsights(period = "week", accountId) {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
+    recordUsageHeaders("facebook", accountId, res);
 
     const payload = await res.json();
 

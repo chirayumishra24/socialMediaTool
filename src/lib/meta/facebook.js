@@ -6,7 +6,7 @@
  */
 
 import { getValidAccessToken, getFacebookPageCredentials } from "./meta-auth";
-import { buildGraphUrl, checkRateLimit, trackApiCall } from "./meta-config";
+import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 
 // ─── Helper: Facebook Graph Request ────────────────────────────
 
@@ -37,6 +37,7 @@ async function fbGraphRequest(path, params = {}, usePageToken = true, accountId)
     headers: { Accept: "application/json" },
     cache: "no-store",
   });
+  recordUsageHeaders("facebook", accountId, response);
 
   const payload = await response.json().catch(() => ({}));
 

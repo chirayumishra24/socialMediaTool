@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkAndPublishPending, getScheduledPosts } from "@/lib/meta/scheduler";
+import { checkAndPublishPending } from "@/lib/meta/scheduler";
 
 export const dynamic = "force-dynamic";
 // Publishing to Instagram polls container status, so a batch needs headroom.
@@ -46,27 +46,20 @@ export async function GET(req) {
   }
 
   try {
-    const before = await getScheduledPosts(null);
-    const due = before.filter(
-      (p) => p.status === "scheduled" && new Date(p.scheduledAt) <= new Date()
-    );
+    const sweep = await checkAndPublishPending();
+    const count = (status) => sweep.executed.filter((e) => e.status === status).length;
+    const summary = {
+      due: sweep.due,
+      published: count("published"),
+      partial: count("partial"),
+      failed: count("failed") + count("error"),
+      skipped: count("skipped"), // claimed by an overlapping run
+      deferred: sweep.deferred.length, // left for the next sweep (time budget)
+      recoveredInterrupted: sweep.recovered.length,
+    };
+    console.log("[Cron] Sweep:", JSON.stringify(summary));
 
-    console.log(`[Cron] ${before.length} queued, ${due.length} due for publication.`);
-    const executed = await checkAndPublishPending();
-
-    const succeeded = executed.filter((e) => e.success).length;
-    const failed = executed.length - succeeded;
-    console.log(`[Cron] Published ${succeeded}, failed ${failed}.`);
-
-    return NextResponse.json({
-      ok: true,
-      queued: before.length,
-      due: due.length,
-      executedCount: executed.length,
-      succeeded,
-      failed,
-      executed,
-    });
+    return NextResponse.json({ ok: true, ...summary, executed: sweep.executed.map(({ post, ...rest }) => rest) });
   } catch (error) {
     const message = error.message || "Scheduled publication sweep failed";
     console.error("[Cron] Sweep error:", message);

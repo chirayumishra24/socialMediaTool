@@ -35,6 +35,53 @@ const PLATFORM_OPTIONS = [
   { id: "facebook", label: "Facebook", icon: "FB", color: "from-blue-600 to-indigo-600", maxCaption: 63206 },
 ];
 
+const PLATFORM_LABEL = { instagram: "Instagram", facebook: "Facebook" };
+
+const VIDEO_URL = /\.(mp4|mov|m4v)(\?.*)?$/i;
+const MAX_CAROUSEL_ITEMS = 10;
+// Vercel refuses request bodies over 4.5 MB, so larger files go straight to Storage.
+const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024;
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+  return data;
+}
+
+/**
+ * Host a picked file at a public URL Meta can fetch.
+ * Small files go through /api/media/upload; large ones are PUT straight to
+ * Storage with a signed URL and then finalized by the server.
+ */
+async function hostFile(file, accountId) {
+  if (file.size <= DIRECT_UPLOAD_THRESHOLD) {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("accountId", accountId);
+    const res = await fetch("/api/media/upload", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw new Error(data.error || "Could not host this file for publishing.");
+    return data;
+  }
+
+  const signed = await postJson("/api/media/upload", {
+    action: "sign", name: file.name, type: file.type, size: file.size, accountId,
+  });
+  let put;
+  try {
+    put = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+  } catch {
+    throw new Error("The browser could not send this file to storage. Files over 4 MB need the storage CORS setup in docs/storage-cors.md.");
+  }
+  if (!put.ok) throw new Error(`Storage refused the upload (HTTP ${put.status}). Try again.`);
+  return postJson("/api/media/upload", { action: "finalize", path: signed.path, accountId });
+}
+
 const SUGGESTED_TAGS = [
   "#skillizee", "#edtech2026", "#studentgrowth", "#schoolleadership",
   "#educationmatters", "#futureoflearning", "#internships", "#innovativelearning"
@@ -45,10 +92,11 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
   const { activeAccount } = useAccount();
   const [caption, setCaption] = useState(initialContent);
   const [selectedPlatforms, setSelectedPlatforms] = useState(["instagram"]);
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [mediaPreview, setMediaPreview] = useState("");
-  const [isVideo, setIsVideo] = useState(false);
+  // One item = photo or Reel; two or more = carousel. `url` is the public,
+  // Meta-fetchable address (empty while uploading); `preview` is only for display.
+  const [mediaItems, setMediaItems] = useState([]); // [{ id, url, preview, isVideo, uploading }]
   const [imageError, setImageError] = useState(false);
+  const [urlIsVideo, setUrlIsVideo] = useState(false);
   const [showUrlModal, setShowUrlModal] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [scheduling, setScheduling] = useState(Boolean(prefillDate));
@@ -56,9 +104,16 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
   const [scheduledDate, setScheduledDate] = useState(prefillDate || tomorrow);
   const [scheduledTime, setScheduledTime] = useState("10:00");
   const [publishing, setPublishing] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
   const [previewPlatform, setPreviewPlatform] = useState("instagram");
+
+  const cover = mediaItems[0] || null;
+  const mediaPreview = cover?.preview || "";
+  const isVideo = Boolean(cover?.isVideo);
+  const uploading = mediaItems.some((i) => i.uploading);
+  const readyUrls = mediaItems.map((i) => i.url).filter(Boolean);
+  const mediaKind = mediaItems.length > 1 ? "carousel" : cover ? (isVideo ? "video" : "image") : "none";
+  const carouselHasVideo = mediaKind === "carousel" && mediaItems.some((i) => i.isVideo);
 
   useEffect(() => {
     if (initialContent) setCaption(initialContent);
@@ -70,9 +125,13 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
       if (postToEdit.caption || postToEdit.content) setCaption(postToEdit.caption || postToEdit.content);
       const media = postToEdit.mediaUrl || postToEdit.thumbnail || postToEdit.url;
       if (media) {
-        setMediaUrl(media);
-        setMediaPreview(media);
-        setIsVideo(!!(postToEdit.isVideo || media.match(/\.(mp4|mov|webm)/i)));
+        setMediaItems([{
+          id: "edit",
+          url: media,
+          preview: media,
+          isVideo: Boolean(postToEdit.isVideo || VIDEO_URL.test(media)),
+          uploading: false,
+        }]);
       }
     }
   }, [initialContent, prefillDate, postToEdit]);
@@ -136,8 +195,13 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
       return;
     }
 
-    if (selectedPlatforms.includes("instagram") && !mediaUrl) {
+    if (selectedPlatforms.includes("instagram") && readyUrls.length === 0) {
       toast.warning("Media Required", "Instagram posts need an image or video. Upload one or paste a public URL.");
+      return;
+    }
+
+    if (carouselHasVideo && selectedPlatforms.includes("facebook")) {
+      toast.warning("Facebook Can't Take This Carousel", "Facebook multi-photo posts accept images only. Remove the video or untick Facebook.");
       return;
     }
 
@@ -147,9 +211,15 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
       const body = {
         caption: caption.trim(),
         platforms: selectedPlatforms,
-        mediaUrl: mediaUrl || undefined,
         accountId: activeAccount.id,
       };
+      if (mediaKind === "carousel") {
+        body.mediaType = "carousel";
+        body.mediaUrls = readyUrls;
+      } else if (mediaKind !== "none") {
+        body.mediaType = mediaKind;
+        body.mediaUrl = readyUrls[0];
+      }
 
       if (scheduling && scheduledDate && scheduledTime) {
         body.scheduledAt = new Date(`${scheduledDate}T${scheduledTime}`).toISOString();
@@ -164,14 +234,23 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
 
       const data = await res.json().catch(() => ({}));
 
+      // /api/meta/publish returns `errors: [{ platform, error }]` — the
+      // per-platform reason is far more useful than the status code.
+      const errorDetail = Array.isArray(data.errors) && data.errors.length > 0
+        ? data.errors.map((e) => `${PLATFORM_LABEL[e.platform] || e.platform}: ${e.error}`).join(" | ")
+        : data.error;
+
       if (!res.ok) {
-        // /api/meta/publish returns `errors: [{ platform, error }]` — the
-        // per-platform reason is far more useful than the status code.
-        const detail = Array.isArray(data.errors) && data.errors.length > 0
-          ? data.errors.map((e) => `${e.platform}: ${e.error}`).join(" | ")
-          : data.error || "Could not publish post.";
-        toast.error("Publish Failed", detail);
+        toast.error(scheduling ? "Scheduling Failed" : "Nothing Was Published", errorDetail || "Could not publish post.");
         console.error("[PostComposer] Publish failed:", data);
+      } else if (data.outcome === "partial") {
+        // Some platforms have the post. Re-publishing would duplicate it there.
+        const live = (data.results || []).map((r) => PLATFORM_LABEL[r.platform] || r.platform).join(", ");
+        toast.warning(
+          "Partly Published",
+          `Live on ${live}. Not posted — ${errorDetail}. Don't publish again to ${live}; it's already there.`
+        );
+        if (onPublished) onPublished(data);
       } else {
         const msg = scheduling
           ? `Scheduled for ${new Date(body.scheduledAt).toLocaleString()}`
@@ -187,77 +266,89 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
   };
 
   // A picked file has to be hosted before it can be published: Instagram's
-  // container endpoint takes an `image_url` that Meta's servers download, so a
-  // `blob:` handle from URL.createObjectURL is only ever a local preview.
+  // container endpoint takes a URL that Meta's servers download, so the local
+  // object-URL preview is only ever for display.
   const handleMediaUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = Array.from(e.target.files || []);
+    e.target.value = ""; // allow picking the same file again
+    if (picked.length === 0) return;
     setImageError(false);
 
-    const isVid = file.type.startsWith("video/") || /\.(mp4|mov|webm|mkv)$/i.test(file.name);
-    setIsVideo(isVid);
+    const room = MAX_CAROUSEL_ITEMS - mediaItems.length;
+    if (room <= 0) {
+      toast.warning("Carousel Full", `A carousel holds at most ${MAX_CAROUSEL_ITEMS} items.`);
+      return;
+    }
+    if (picked.length > room) {
+      toast.warning("Carousel Full", `Only the first ${room} file${room === 1 ? "" : "s"} were added — a carousel holds ${MAX_CAROUSEL_ITEMS}.`);
+    }
+    const files = picked.slice(0, room);
 
-    // Show the local preview immediately; it is never used for publishing.
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (ev.target?.result) setMediaPreview(ev.target.result);
-    };
-    reader.readAsDataURL(file);
+    const added = files.map((file, i) => ({
+      id: `${Date.now()}-${i}-${file.name}`,
+      file,
+      url: "",
+      preview: URL.createObjectURL(file),
+      isVideo: file.type.startsWith("video/") || VIDEO_URL.test(file.name),
+      uploading: true,
+    }));
+    setMediaItems((prev) => [...prev, ...added.map(({ file, ...item }) => item)]);
 
-    setUploading(true);
-    setMediaUrl("");
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("accountId", activeAccount.id);
-
-      const res = await fetch("/api/media/upload", { method: "POST", body: form });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok || !data.url) {
-        setMediaPreview("");
-        toast.error("Upload Failed", data.error || "Could not host this file for publishing.");
-        return;
+    let hosted = 0;
+    const warnings = [];
+    // One at a time: a carousel of large videos in parallel would saturate the uplink.
+    for (const item of added) {
+      try {
+        const data = await hostFile(item.file, activeAccount.id);
+        setMediaItems((prev) => prev.map((m) => (m.id === item.id ? { ...m, url: data.url, uploading: false } : m)));
+        hosted += 1;
+        if (data.aspectWarning) warnings.push(`${item.file.name}: ${data.aspectWarning}`);
+      } catch (err) {
+        URL.revokeObjectURL(item.preview);
+        setMediaItems((prev) => prev.filter((m) => m.id !== item.id));
+        toast.error("Upload Failed", `${item.file.name}: ${err.message || "Could not upload this file."}`);
       }
+    }
 
-      setMediaUrl(data.url);
-
-      if (data.aspectWarning) {
-        toast.warning("Media Ready — check framing", data.aspectWarning);
-      } else {
-        toast.success(
-          "Media Ready",
-          data.converted
-            ? "Converted to JPEG and hosted — Instagram can fetch it."
-            : "Uploaded and publicly reachable — Instagram can fetch it."
-        );
-      }
-    } catch (err) {
-      setMediaPreview("");
-      toast.error("Upload Failed", err.message || "Could not upload this file.");
-    } finally {
-      setUploading(false);
+    if (warnings.length) {
+      toast.warning("Media Ready — check framing", warnings.join(" "));
+    } else if (hosted) {
+      toast.success("Media Ready", `${hosted} file${hosted === 1 ? "" : "s"} hosted where Instagram can fetch ${hosted === 1 ? "it" : "them"}.`);
     }
   };
 
   const handleApplyUrl = () => {
-    if (!urlInput.trim()) return;
-    setImageError(false);
     const cleanUrl = urlInput.trim();
-    const isVid = /\.(mp4|mov|webm)(\?.*)?$/i.test(cleanUrl);
-    setIsVideo(isVid);
-    setMediaPreview(cleanUrl);
-    setMediaUrl(cleanUrl);
+    if (!cleanUrl) return;
+    if (mediaItems.length >= MAX_CAROUSEL_ITEMS) {
+      toast.warning("Carousel Full", `A carousel holds at most ${MAX_CAROUSEL_ITEMS} items.`);
+      return;
+    }
+    setImageError(false);
+    setMediaItems((prev) => [...prev, {
+      id: `url-${Date.now()}`,
+      url: cleanUrl,
+      preview: cleanUrl,
+      isVideo: urlIsVideo || VIDEO_URL.test(cleanUrl),
+      uploading: false,
+    }]);
     setShowUrlModal(false);
     setUrlInput("");
+    setUrlIsVideo(false);
     toast.success("Media Attached", "External media URL linked to post.");
   };
 
-  const clearMedia = () => {
-    setMediaPreview("");
-    setMediaUrl("");
+  const removeMediaItem = (id) => {
+    const item = mediaItems.find((m) => m.id === id);
+    if (item?.preview?.startsWith("blob:")) URL.revokeObjectURL(item.preview);
     setImageError(false);
-    setIsVideo(false);
+    setMediaItems((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const clearMedia = () => {
+    for (const m of mediaItems) if (m.preview?.startsWith("blob:")) URL.revokeObjectURL(m.preview);
+    setMediaItems([]);
+    setImageError(false);
   };
 
   return (
@@ -363,7 +454,7 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-6 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Media Asset (Photo / Reel / Carousel Cover)
+              Media — 1 photo, 1 video (Reel), or 2–{MAX_CAROUSEL_ITEMS} items (carousel)
             </label>
             <button
               onClick={() => setShowUrlModal(!showUrlModal)}
@@ -383,6 +474,10 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
                 placeholder="Paste direct image or video URL (https://...)"
                 className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none"
               />
+              <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 cursor-pointer select-none" title="Tick if the link is a video without a .mp4/.mov ending">
+                <input type="checkbox" checked={urlIsVideo} onChange={(e) => setUrlIsVideo(e.target.checked)} />
+                Video
+              </label>
               <button
                 onClick={handleApplyUrl}
                 className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer transition-all"
@@ -425,16 +520,17 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
 
               {/* Badges & Actions */}
               <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-                {isVideo ? "🎥 Video / Reel" : "🖼️ Photo"}
+                {mediaKind === "carousel"
+                  ? `Carousel · ${mediaItems.length} items`
+                  : isVideo ? "Reel (video)" : "Photo"}
+                {uploading && <Loader2 className="w-3 h-3 animate-spin" />}
               </div>
 
               <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                <label className="w-8 h-8 rounded-full bg-black/70 backdrop-blur-md text-white flex items-center justify-center hover:bg-black cursor-pointer transition-all">
-                  <Upload className="w-4 h-4" />
-                  <input type="file" accept="image/*,video/*" onChange={handleMediaUpload} className="hidden" />
-                </label>
                 <button
                   onClick={clearMedia}
+                  title="Remove all media"
+                  aria-label="Remove all media"
                   className="w-8 h-8 rounded-full bg-rose-600/90 backdrop-blur-md text-white flex items-center justify-center hover:bg-rose-700 cursor-pointer transition-all"
                 >
                   <X className="w-4 h-4" />
@@ -450,10 +546,61 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
                 Click or drag &amp; drop media asset
               </span>
               <span className="text-[10px] text-slate-400 mt-0.5">
-                PNG, JPG, WebP, MP4, MOV • Up to 50MB
+                JPG, PNG, WebP up to 8 MB • MP4, MOV up to 100 MB • pick several for a carousel
               </span>
-              <input type="file" accept="image/*,video/*" onChange={handleMediaUpload} className="hidden" />
+              <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple onChange={handleMediaUpload} className="hidden" />
             </label>
+          )}
+
+          {mediaItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {mediaItems.map((item, index) => (
+                <div key={item.id} className="relative w-14 h-14 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900">
+                  {item.isVideo ? (
+                    <video src={item.preview} muted playsInline className="w-full h-full object-cover" />
+                  ) : (
+                    <img src={item.preview} alt={`Item ${index + 1}`} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  )}
+                  <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/70 text-[8px] font-black text-white">
+                    {index + 1}{item.isVideo ? " ▶" : ""}
+                  </span>
+                  {item.uploading ? (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+                      <Loader2 className="w-4 h-4 text-white animate-spin" />
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => removeMediaItem(item.id)}
+                      aria-label={`Remove item ${index + 1}`}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {mediaItems.length < MAX_CAROUSEL_ITEMS && (
+                <label
+                  title="Add photos or videos — two or more make a carousel"
+                  className="w-14 h-14 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-indigo-400 flex flex-col items-center justify-center text-slate-400 hover:text-indigo-500 cursor-pointer transition-all"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span className="text-[8px] font-black mt-0.5">ADD</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple onChange={handleMediaUpload} className="hidden" />
+                </label>
+              )}
+            </div>
+          )}
+
+          {mediaKind === "video" && selectedPlatforms.includes("instagram") && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Videos publish to Instagram as Reels. Processing can take a few minutes after you press Publish.
+            </p>
+          )}
+          {carouselHasVideo && selectedPlatforms.includes("facebook") && (
+            <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              Facebook multi-photo posts accept images only — remove the video or untick Facebook.
+            </p>
           )}
         </div>
 

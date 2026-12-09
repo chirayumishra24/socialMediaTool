@@ -41,8 +41,13 @@ export async function GET(req) {
       }
 
       console.log("[Scheduler API] Running check for pending scheduled posts...");
-      const executed = await checkAndPublishPending();
-      return NextResponse.json({ ok: true, executedCount: executed.length, executed });
+      const sweep = await checkAndPublishPending();
+      return NextResponse.json({
+        ok: true,
+        executedCount: sweep.executed.length,
+        deferred: sweep.deferred.length,
+        executed: sweep.executed.map(({ post, ...rest }) => rest),
+      });
     }
 
     const auth = requireSession(req);
@@ -72,7 +77,7 @@ export async function POST(req) {
   if (auth.response) return auth.response;
 
   try {
-    const { caption, platforms, mediaUrl, scheduledAt, accountId } = await req.json().catch(() => ({}));
+    const { caption, platforms, mediaUrl, mediaUrls, mediaType, scheduledAt, accountId } = await req.json().catch(() => ({}));
     const acctId = parseAccountId(accountId);
     if (!acctId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
@@ -80,7 +85,7 @@ export async function POST(req) {
 
     // Same rules /api/meta/publish enforces — a post that cannot be published
     // must not be accepted into the queue, where it would only fail later.
-    const invalid = validatePublishPayload({ caption, platforms, mediaUrl });
+    const invalid = validatePublishPayload({ caption, platforms, mediaUrl, mediaUrls, mediaType });
     if (invalid) {
       return NextResponse.json({ ok: false, error: invalid }, { status: 400 });
     }
@@ -108,6 +113,8 @@ export async function POST(req) {
       caption,
       platforms,
       mediaUrl,
+      mediaUrls,
+      mediaType,
       scheduledAt,
       accountId: acctId,
     });
@@ -145,6 +152,8 @@ export async function DELETE(req) {
   } catch (error) {
     const message = error.message || "Failed to delete scheduled post";
     console.error("[Scheduler API] DELETE error:", message);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    // Not found / wrong account / mid-publish are answers, not server faults.
+    const status = /not found/i.test(message) ? 404 : /does not belong|being published/i.test(message) ? 409 : 500;
+    return NextResponse.json({ ok: false, error: message }, { status });
   }
 }
