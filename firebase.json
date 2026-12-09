@@ -6,8 +6,12 @@
       "node_modules",
       ".git",
       ".next",
+      ".env.local",
+      ".env",
+      ".env.*.local",
       "tmp-skills",
       "route_logs.txt",
+      "build.log",
       "firebase-debug.log"
     ]
   }
