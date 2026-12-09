@@ -145,27 +145,35 @@ export async function fetchYouTubeChannelAnalytics(channelInput, apiKey = proces
   }
 
   const uploadsPlaylistId = channelItem.contentDetails?.relatedPlaylists?.uploads;
+  const totalUploads = Number(channelItem.statistics?.videoCount || 0);
   let videoItems = [];
 
-  if (uploadsPlaylistId) {
-    const plUrl = new URL(`${YT_API}/playlistItems`);
-    plUrl.searchParams.set("part", "contentDetails");
-    plUrl.searchParams.set("playlistId", uploadsPlaylistId);
-    plUrl.searchParams.set("maxResults", "25");
-    plUrl.searchParams.set("key", apiKey);
+  if (uploadsPlaylistId && totalUploads > 0) {
+    try {
+      const plUrl = new URL(`${YT_API}/playlistItems`);
+      plUrl.searchParams.set("part", "contentDetails");
+      plUrl.searchParams.set("playlistId", uploadsPlaylistId);
+      plUrl.searchParams.set("maxResults", "25");
+      plUrl.searchParams.set("key", apiKey);
 
-    const plData = await fetchJson(plUrl.toString());
-    const videoIds = (plData.items || [])
-      .map((i) => i.contentDetails?.videoId)
-      .filter(Boolean);
+      const plData = await fetchJson(plUrl.toString());
+      const videoIds = (plData.items || [])
+        .map((i) => i.contentDetails?.videoId)
+        .filter(Boolean);
 
-    if (videoIds.length > 0) {
-      const vidUrl = new URL(`${YT_API}/videos`);
-      vidUrl.searchParams.set("part", "snippet,statistics,contentDetails");
-      vidUrl.searchParams.set("id", videoIds.join(","));
-      vidUrl.searchParams.set("key", apiKey);
-      const vidData = await fetchJson(vidUrl.toString());
-      videoItems = vidData.items || [];
+      if (videoIds.length > 0) {
+        const vidUrl = new URL(`${YT_API}/videos`);
+        vidUrl.searchParams.set("part", "snippet,statistics,contentDetails");
+        vidUrl.searchParams.set("id", videoIds.join(","));
+        vidUrl.searchParams.set("key", apiKey);
+        const vidData = await fetchJson(vidUrl.toString());
+        videoItems = vidData.items || [];
+      }
+    } catch (err) {
+      // Channels with hidden/empty uploads playlist return 404 from playlistItems
+      if (!String(err?.message || "").includes("cannot be found")) {
+        throw err;
+      }
     }
   }
 

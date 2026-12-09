@@ -121,6 +121,7 @@ test("public requests are limited to self-authenticating endpoints", () => {
   assert.equal(isPublicApiRequest(req("POST", "/api/auth/sso")), true);
   assert.equal(isPublicApiRequest(req("GET", "/api/cron/publish-due")), true);
   assert.equal(isPublicApiRequest(req("GET", "/api/meta/auth/callback?code=x")), true);
+  assert.equal(isPublicApiRequest(req("GET", "/api/youtube/auth/callback?code=x")), true);
   assert.equal(isPublicApiRequest(req("GET", "/api/meta/schedule?check=true")), true);
 
   assert.equal(isPublicApiRequest(req("GET", "/api/auth/sso")), false, "issuing an SSO token needs a session");

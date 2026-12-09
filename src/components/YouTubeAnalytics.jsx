@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Users,
   Eye,
@@ -15,7 +15,22 @@ import {
   Search,
   Clock,
   Film,
+  Link2,
+  Unlink,
+  CheckCircle2,
+  Globe,
+  Share2,
+  Compass,
 } from "lucide-react";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
 
 function YoutubeIcon(props) {
   return (
@@ -36,6 +51,7 @@ function YoutubeIcon(props) {
     </svg>
   );
 }
+import { useAuth } from "@/lib/AuthContext";
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
@@ -50,17 +66,20 @@ function fmtDuration(sec) {
 }
 
 export default function YouTubeAnalytics() {
+  const { hasFullStudio } = useAuth();
   const { activeAccount } = useAccount();
   const defaultChannel = activeAccount.youtubeChannel || "";
   const [channelInput, setChannelInput] = useState("");
   const [submittedChannel, setSubmittedChannel] = useState("");
-  const effectiveChannel = submittedChannel || defaultChannel;
+  const [oauthBanner, setOauthBanner] = useState(null);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const ytQuery = useCachedMeta({
     accountId: activeAccount.id,
-    cacheKey: `yt:${effectiveChannel || "none"}`,
+    cacheKey: `yt_v2:${submittedChannel || defaultChannel || "oauth"}`,
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
-    enabled: Boolean(effectiveChannel),
+    enabled: true,
     fetcher: async (force, signal) => {
       const params = new URLSearchParams({ accountId: activeAccount.id });
       if (submittedChannel) params.set("channel", submittedChannel);
@@ -73,6 +92,70 @@ export default function YouTubeAnalytics() {
     shouldCache: (d) => Boolean(d && d.ok && d.configured && d.channel?.id),
   });
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const ytAuth = url.searchParams.get("youtube_auth");
+    if (!ytAuth) return;
+    const msg = url.searchParams.get("message");
+    const ch = url.searchParams.get("yt_channel");
+    url.searchParams.delete("youtube_auth");
+    url.searchParams.delete("message");
+    url.searchParams.delete("yt_channel");
+    url.searchParams.delete("account");
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+
+    if (ytAuth === "success") {
+      setOauthBanner({
+        type: "success",
+        text: ch
+          ? `Connected YouTube channel "${ch}" for Analytics API v2.`
+          : "Connected YouTube Studio Analytics (v2).",
+      });
+      ytQuery.refresh();
+    } else {
+      setOauthBanner({
+        type: "error",
+        text: msg || "YouTube authorization did not complete.",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleConnectV2 = async () => {
+    setConnecting(true);
+    try {
+      const res = await fetch(`/api/youtube/auth?accountId=${encodeURIComponent(activeAccount.id)}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.loginUrl) {
+        throw new Error(json.error || "Failed to start YouTube OAuth flow");
+      }
+      window.location.href = json.loginUrl;
+    } catch (err) {
+      setOauthBanner({ type: "error", text: err.message });
+      setConnecting(false);
+    }
+  };
+
+  const handleDisconnectV2 = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await fetch(`/api/youtube/auth?accountId=${encodeURIComponent(activeAccount.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        throw new Error(json.error || "Failed to disconnect YouTube");
+      }
+      setOauthBanner({ type: "success", text: "Disconnected YouTube Studio OAuth token." });
+      ytQuery.refresh();
+    } catch (err) {
+      setOauthBanner({ type: "error", text: err.message });
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
   const handleLookup = (e) => {
     e.preventDefault();
     setSubmittedChannel(channelInput.trim());
@@ -82,6 +165,10 @@ export default function YouTubeAnalytics() {
   const channel = data?.channel;
   const recent = data?.recentSummary;
   const topVideos = data?.topVideos || [];
+  const v2 = data?.v2;
+  const v2Connected = Boolean(v2?.connected);
+  const v2Overview = v2?.overview;
+  const hasAnyTarget = Boolean(submittedChannel || defaultChannel || v2Connected || data?.configured);
 
   return (
     <div className="p-6 lg:p-10 max-w-6xl mx-auto space-y-8 animate-fade-in">
@@ -96,12 +183,12 @@ export default function YouTubeAnalytics() {
               YouTube Analytics
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
-              {activeAccount.name} · Measured channel &amp; video performance via YouTube Data API v3
+              {activeAccount.name} · Measured Data API v3 {v2Connected ? "+ Studio Analytics API v2" : "channel & video performance"}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleLookup} className="flex items-center gap-2">
+        <form onSubmit={handleLookup} className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -109,7 +196,7 @@ export default function YouTubeAnalytics() {
               value={channelInput}
               onChange={(e) => setChannelInput(e.target.value)}
               placeholder={defaultChannel || "@channel or UC... ID"}
-              className="pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 w-56 outline-none focus:border-red-500"
+              className="pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 w-52 outline-none focus:border-red-500"
             />
           </div>
           <button
@@ -118,7 +205,7 @@ export default function YouTubeAnalytics() {
           >
             Load
           </button>
-          {effectiveChannel && (
+          {hasAnyTarget && (
             <button
               type="button"
               onClick={() => ytQuery.refresh()}
@@ -130,29 +217,82 @@ export default function YouTubeAnalytics() {
               <span>{ytQuery.refreshing ? "Syncing" : ytQuery.fetchedAt ? formatCacheAge(ytQuery.fetchedAt) : "Sync"}</span>
             </button>
           )}
+          {hasFullStudio && (
+            v2Connected ? (
+              <button
+                type="button"
+                onClick={handleDisconnectV2}
+                disabled={disconnecting}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border border-emerald-200 hover:border-rose-200 text-xs font-bold transition-all cursor-pointer"
+                title="Disconnect YouTube Analytics API v2 OAuth"
+              >
+                <Unlink className="w-3.5 h-3.5" />
+                <span>{disconnecting ? "Disconnecting..." : "v2 Connected"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleConnectV2}
+                disabled={connecting}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-bold transition-all cursor-pointer shadow-sm"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{connecting ? "Redirecting..." : "Connect v2 Studio"}</span>
+              </button>
+            )
+          )}
         </form>
       </div>
 
-      {!effectiveChannel && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-3">
+      {oauthBanner && (
+        <div
+          className={`rounded-2xl p-4 flex items-center justify-between gap-3 border text-xs font-bold ${
+            oauthBanner.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {oauthBanner.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            <span>{oauthBanner.text}</span>
+          </div>
+          <button type="button" onClick={() => setOauthBanner(null)} className="underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!ytQuery.loading && data?.configured === false && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-4">
           <YoutubeIcon className="w-12 h-12 text-red-500/40 mx-auto" />
           <h4 className="text-base font-black text-slate-800 dark:text-white">
             No YouTube Channel Linked to {activeAccount.name}
           </h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Enter a channel <code className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">@handle</code> above, or ask an Admin to save the channel under <strong>Admin Portal → Accounts</strong>.
+            Enter a channel <code className="bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">@handle</code> above, connect YouTube Studio OAuth (v2), or ask an Admin to save the channel under <strong>Admin Portal → Accounts</strong>.
           </p>
+          {hasFullStudio && (
+            <button
+              type="button"
+              onClick={handleConnectV2}
+              disabled={connecting}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer shadow-sm"
+            >
+              <Link2 className="w-4 h-4" />
+              <span>{connecting ? "Connecting..." : "Connect YouTube Studio (v2)"}</span>
+            </button>
+          )}
         </div>
       )}
 
-      {effectiveChannel && ytQuery.loading && (
+      {ytQuery.loading && (
         <div className="flex items-center justify-center py-20 gap-3">
           <Loader2 className="w-7 h-7 animate-spin text-red-500" />
           <span className="text-sm font-bold text-slate-500">Loading YouTube channel metrics...</span>
         </div>
       )}
 
-      {effectiveChannel && !ytQuery.loading && ytQuery.error && (
+      {!ytQuery.loading && ytQuery.error && (
         <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-3xl p-6 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -329,8 +469,247 @@ export default function YouTubeAnalytics() {
                   </div>
                 </a>
               ))}
+              {topVideos.length === 0 && (
+                <p className="text-xs font-semibold text-slate-400 col-span-2 py-4 text-center">
+                  No public uploads found on this channel.
+                </p>
+              )}
             </div>
           </div>
+
+          {/* YouTube Analytics API v2 (Private Creator Insights) */}
+          {!v2Connected && (
+            <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
+              <div className="space-y-1">
+                <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-200 text-[10px] font-black uppercase tracking-wider">
+                  YouTube Analytics API v2
+                </span>
+                <h4 className="text-base font-black tracking-tight">
+                  Unlock Watch Time, Retention %, Traffic Sources &amp; Subscriber Gain/Loss
+                </h4>
+                <p className="text-xs text-slate-300 max-w-2xl">
+                  Authorize the channel owner Google account once to display private Studio analytics alongside public metrics.
+                </p>
+              </div>
+              {hasFullStudio && (
+                <button
+                  type="button"
+                  onClick={handleConnectV2}
+                  disabled={connecting}
+                  className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-lg"
+                >
+                  <Link2 className="w-4 h-4" />
+                  <span>{connecting ? "Connecting..." : "Connect YouTube Studio (v2)"}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {v2Connected && v2?.error && (
+            <div className="bg-amber-50 border border-amber-200 rounded-3xl p-5 flex items-start gap-3 text-xs text-amber-900">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-black">YouTube Analytics v2 Report Unavailable</p>
+                <p className="mt-0.5 text-amber-800">{v2.error}</p>
+              </div>
+            </div>
+          )}
+
+          {v2Connected && v2Overview && (
+            <div className="space-y-6 pt-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+                    Studio Deep Analytics (Last {v2.window?.days || 28} Days)
+                  </h4>
+                  <p className="text-xs text-slate-500 font-semibold">
+                    Authenticated via YouTube Analytics API v2 ({v2.channelTitle}) · {v2.window?.startDate} → {v2.window?.endDate}
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-black uppercase w-fit">
+                  Private Studio Data
+                </span>
+              </div>
+
+              {/* 4 v2 Studio KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Watch Time</p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {v2Overview.totals.hoursWatched.toLocaleString()} hrs
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Last 7d: {v2Overview.weekly.hoursWatched.toLocaleString()} hrs ({fmtInt(v2Overview.totals.minutesWatched)} min)
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Avg Duration &amp; Retention</p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {fmtDuration(v2Overview.totals.avgViewDurationSec)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Avg view %: {v2Overview.totals.avgViewPercentage != null ? `${v2Overview.totals.avgViewPercentage}%` : "—"}
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Subscriber Funnel</p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {v2Overview.totals.netSubscribers >= 0 ? "+" : ""}{fmtInt(v2Overview.totals.netSubscribers)} net
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    +{fmtInt(v2Overview.totals.subsGained)} gained · -{fmtInt(v2Overview.totals.subsLost)} lost
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Views &amp; Shares</p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {fmtInt(v2Overview.totals.views)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
+                    <Share2 className="w-3 h-3" /> {fmtInt(v2Overview.totals.shares)} shares
+                    {v2Overview.weekly.viewsDeltaPct != null && (
+                      <span className={v2Overview.weekly.viewsDeltaPct >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
+                        · 7d {v2Overview.weekly.viewsDeltaPct >= 0 ? "+" : ""}{v2Overview.weekly.viewsDeltaPct}%
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {/* Daily Views & Watch Time Chart */}
+              {v2Overview.dailySeries?.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+                  <h5 className="text-sm font-black text-slate-900 dark:text-white">
+                    Daily Views Trajectory (Last {v2.window?.days || 28} Days)
+                  </h5>
+                  <div className="h-60 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height={240}>
+                      <AreaChart data={v2Overview.dailySeries}>
+                        <defs>
+                          <linearGradient id="ytViewsGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#dc2626" stopOpacity={0.28} />
+                            <stop offset="95%" stopColor="#dc2626" stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis
+                          dataKey="date"
+                          tick={{ fontSize: 10, fill: "#64748b" }}
+                          tickFormatter={(val) => String(val).slice(5)}
+                        />
+                        <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={40} />
+                        <Tooltip />
+                        <Area
+                          type="monotone"
+                          dataKey="views"
+                          stroke="#dc2626"
+                          strokeWidth={2}
+                          fill="url(#ytViewsGrad)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              {/* Traffic Sources & Top Countries */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-red-600" />
+                    <h5 className="text-sm font-black text-slate-900 dark:text-white">Traffic Sources</h5>
+                  </div>
+                  <div className="space-y-3">
+                    {(v2.trafficSources || []).map((t) => (
+                      <div key={t.source} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
+                          <span>{t.label}</span>
+                          <span>{fmtInt(t.views)} views ({t.sharePct}%)</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-red-600 rounded-full"
+                            style={{ width: `${Math.min(100, t.sharePct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    {(!v2.trafficSources || v2.trafficSources.length === 0) && (
+                      <p className="text-xs text-slate-400">No traffic source rows in this window.</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-indigo-600" />
+                    <h5 className="text-sm font-black text-slate-900 dark:text-white">Top Countries &amp; Demographics</h5>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(v2.countries || []).map((c) => (
+                      <div key={c.country} className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60">
+                        <p className="text-xs font-black text-slate-800 dark:text-white">{c.country}</p>
+                        <p className="text-[11px] font-semibold text-slate-500">{fmtInt(c.views)} views · {fmtInt(c.minutesWatched)} min</p>
+                      </div>
+                    ))}
+                  </div>
+                  {v2.demographics?.length > 0 ? (
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      {v2.demographics.slice(0, 6).map((d, idx) => (
+                        <span key={`${d.ageGroup}-${d.gender}-${idx}`} className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                          {d.gender === "female" ? "F" : d.gender === "male" ? "M" : d.gender} {d.ageGroup}: {d.viewerPercentage.toFixed(1)}%
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 pt-1">
+                      Age/gender breakdown appears automatically once the channel crosses YouTube privacy thresholds.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Top Videos by Watch Time */}
+              {v2.topVideosByWatchTime?.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+                  <h5 className="text-sm font-black text-slate-900 dark:text-white">
+                    Top Videos by Watch Time (Last {v2.window?.days || 28} Days)
+                  </h5>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] font-black text-slate-400 uppercase">
+                          <th className="py-2 pr-4">Video</th>
+                          <th className="py-2 px-3 text-right">Watch Time</th>
+                          <th className="py-2 px-3 text-right">Views</th>
+                          <th className="py-2 px-3 text-right">Avg Duration</th>
+                          <th className="py-2 pl-3 text-right">Avg %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                        {v2.topVideosByWatchTime.map((v) => (
+                          <tr key={v.id}>
+                            <td className="py-2.5 pr-4 font-bold text-slate-800 dark:text-slate-100">
+                              <a href={v.url} target="_blank" rel="noreferrer" className="hover:text-red-600 line-clamp-1">
+                                {v.title}
+                              </a>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-bold text-slate-700 dark:text-slate-300">{fmtInt(v.minutesWatched)} min</td>
+                            <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">{fmtInt(v.views)}</td>
+                            <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">{fmtDuration(v.avgViewDurationSec)}</td>
+                            <td className="py-2.5 pl-3 text-right font-bold text-emerald-700">{v.avgViewPercentage}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

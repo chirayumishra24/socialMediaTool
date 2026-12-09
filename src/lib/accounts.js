@@ -120,7 +120,7 @@ export const BUILTIN_ACCOUNTS = {
     ...ACCOUNT_COLOR_PRESETS.indigo,
     accentColor: "indigo",
     defaultUsername: "skillizee.io",
-    youtubeChannel: "@SkilliZee",
+    youtubeChannel: "@skillizee-upskillingyoungminds",
     storagePrefix: "skilizee",
     brand: {
       audience: "High school students (14–18) interested in entrepreneurship, internships and gamified courses; their parents and educators",

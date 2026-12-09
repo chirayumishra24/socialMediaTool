@@ -479,6 +479,7 @@ log); is `accountId` actually reaching `graphRequest`.
 - Analytics-only users are blocked (`403`) at `decideApiAccess` and in the UI from Studio, R&D cycles, Composer, Approval Queue, Calendar, Meta Settings, and Admin routes.
 - **Per-user Account Scoping & KRA Readiness:** User documents in `skilizee_users` support `allowedAccounts: string[]` (enforced in JWT claims, `canAccessAccount`, `/api/accounts`, `AccountContext`, and API route `requireSession({ scope, accountId })`) and `kraTargets` for upcoming KRA/KPI benchmark tracking.
 
-### 3. YouTube Analytics Endpoint (`/api/youtube/analytics`)
-- `GET /api/youtube/analytics?accountId=<id>&channel=<handleOrId>` (gated by `scope: "youtube_analytics"` + `accountId`, cached 15m in `meta_response_cache`) uses `YOUTUBE_API_KEY` (YouTube Data API v3) to fetch measured channel subscribers, total views, video count, Shorts (`<= 60s`) vs Long averages, and engagement rate (`src/lib/youtube-analytics.js` + `src/components/YouTubeAnalytics.jsx`).
-- Note: Data API v3 provides public channel & video statistics only; private creator metrics (watch time, CTR, impressions, traffic sources, demographics) require YouTube Analytics API v2 via Google OAuth2 (`yt-analytics.readonly`).
+### 3. YouTube Analytics Endpoint (`/api/youtube/analytics` & `/api/youtube/auth`)
+- `GET /api/youtube/analytics?accountId=<id>&channel=<handleOrId>` (gated by `scope: "youtube_analytics"` + `accountId`, cached 15m in `meta_response_cache`) returns:
+  - **YouTube Data API v3** (`YOUTUBE_API_KEY`): public channel subscribers, total views, uploads, Shorts (`<= 60s`) vs Long averages, and engagement rate (`src/lib/youtube-analytics.js`).
+  - **YouTube Analytics API v2** (`src/lib/youtube/youtube-analytics-v2.js`): private Creator Studio reports (watch time, avg view duration & %, subscriber gain/loss, traffic sources, countries, demographics, top videos by watch time) when the account has completed Google OAuth 2.0 (`youtube_tokens/<accountId>` via `/api/youtube/auth` & `/api/youtube/auth/callback`, scopes `yt-analytics.readonly` + `youtube.readonly`).

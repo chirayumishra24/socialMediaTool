@@ -3,6 +3,8 @@ import { requireSession } from "@/lib/auth/session";
 import { getAccountById } from "@/lib/accounts";
 import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { fetchYouTubeChannelAnalytics } from "@/lib/youtube-analytics";
+import { fetchYouTubeAnalyticsV2 } from "@/lib/youtube/youtube-analytics-v2";
+import { getYouTubeTokenData } from "@/lib/youtube/youtube-auth";
 import {
   getCachedMetaResponse,
   setCachedMetaResponse,
@@ -13,7 +15,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/youtube/analytics?accountId=...&channel=...
- * Returns measured YouTube Data API v3 channel + video analytics.
+ * Returns measured YouTube Data API v3 public stats + YouTube Analytics API v2
+ * private studio reports (when OAuth 2.0 is connected for the account).
  */
 export async function GET(req) {
   const { searchParams } = new URL(req.url);
@@ -28,19 +31,21 @@ export async function GET(req) {
 
   const overrideChannel = String(searchParams.get("channel") || "").trim();
   const account = getAccountById(accountId);
-  const targetChannel = overrideChannel || account.youtubeChannel || "";
+  const oauthToken = await getYouTubeTokenData(accountId).catch(() => null);
+  const targetChannel = overrideChannel || account.youtubeChannel || oauthToken?.channelId || "";
 
   if (!targetChannel) {
     return NextResponse.json({
       ok: true,
       configured: false,
       accountId,
-      message: `No YouTube channel configured for ${account.name}. Enter a channel @handle or configure one in Admin Panel → Accounts.`,
+      v2: { connected: false },
+      message: `No YouTube channel configured for ${account.name}. Enter a channel @handle, connect YouTube Studio (v2), or configure one in Admin Panel → Accounts.`,
     });
   }
 
   const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
-  const cacheKey = `yt_${targetChannel.toLowerCase()}`;
+  const cacheKey = `yt_v2_${targetChannel.toLowerCase()}`;
 
   try {
     if (!forceRefresh) {
@@ -57,14 +62,26 @@ export async function GET(req) {
       }
     }
 
-    const analytics = await fetchYouTubeChannelAnalytics(targetChannel);
-    await setCachedMetaResponse(accountId, cacheKey, analytics);
+    const [analytics, v2] = await Promise.all([
+      fetchYouTubeChannelAnalytics(targetChannel),
+      oauthToken?.refreshToken
+        ? fetchYouTubeAnalyticsV2(accountId).catch((err) => ({
+            connected: true,
+            channelId: oauthToken.channelId,
+            channelTitle: oauthToken.channelTitle,
+            error: err.message,
+          }))
+        : Promise.resolve({ connected: false }),
+    ]);
+
+    const payload = { ...analytics, v2 };
+    await setCachedMetaResponse(accountId, cacheKey, payload);
 
     return NextResponse.json({
       ok: true,
       configured: true,
       accountId,
-      ...analytics,
+      ...payload,
       cached: false,
     });
   } catch (error) {

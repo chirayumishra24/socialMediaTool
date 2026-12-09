@@ -171,11 +171,17 @@ function AppContent({ defaultTab = "dashboard" }) {
       if (params.get("login") === "true") {
         setShowLogin(true);
       }
+      const ytAuth = params.get("youtube_auth");
+      if (ytAuth) {
+        const acctParam = params.get("account");
+        if (acctParam) switchAccount(acctParam);
+        setActiveTab("youtube-analytics");
+      }
       if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
         // dark mode preference detected
       }
     }
-  }, []);
+  }, [switchAccount]);
 
   // Global Keyboard Shortcuts (Cmd+K / Ctrl+K)
   useEffect(() => {
