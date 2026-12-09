@@ -23,6 +23,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { useAuth } from "@/lib/AuthContext";
+import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { formatCacheAge } from "@/lib/meta-cache";
 
@@ -58,11 +59,12 @@ const STATUS_BADGE = {
 
 export default function TargetsDashboard() {
   const { isSuperAdmin, isSme } = useAuth();
+  const { activeAccount } = useAccount();
   const [windowMode, setWindowMode] = useState("monthly"); // "weekly" | "monthly"
   const [brandFilter, setBrandFilter] = useState("all");
 
   const targetsQuery = useCachedMeta({
-    accountId: "global",
+    accountId: activeAccount.id,
     cacheKey: "sme_targets_v1",
     ttlMs: 10 * 60 * 1000,
     fetcher: async (force, signal) => {
