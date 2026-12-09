@@ -82,6 +82,11 @@ export default function YouTubeAnalytics() {
   const [videoViewMode, setVideoViewMode] = useState("table"); // "table" | "cards"
   const [v2ChartMetric, setV2ChartMetric] = useState("views"); // "views" | "minutesWatched" | "netSubscribers"
 
+  useEffect(() => {
+    setChannelInput("");
+    setSubmittedChannel("");
+  }, [activeAccount.id]);
+
   const ytQuery = useCachedMeta({
     accountId: activeAccount.id,
     cacheKey: `yt_v2:${submittedChannel || defaultChannel || "oauth"}`,
@@ -287,11 +292,10 @@ export default function YouTubeAnalytics() {
 
       {oauthBanner && (
         <div
-          className={`rounded-2xl p-4 flex items-center justify-between gap-3 border text-xs font-bold ${
-            oauthBanner.type === "success"
+          className={`rounded-2xl p-4 flex items-center justify-between gap-3 border text-xs font-bold ${oauthBanner.type === "success"
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"
               : "bg-rose-50 border-rose-200 text-rose-800"
-          }`}
+            }`}
         >
           <div className="flex items-center gap-2">
             {oauthBanner.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
@@ -547,11 +551,10 @@ export default function YouTubeAnalytics() {
                       key={f.id}
                       type="button"
                       onClick={() => setVideoFormatFilter(f.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                        videoFormatFilter === f.id
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${videoFormatFilter === f.id
                           ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm"
                           : "text-slate-500"
-                      }`}
+                        }`}
                     >
                       {f.label}
                     </button>
@@ -573,22 +576,20 @@ export default function YouTubeAnalytics() {
                   <button
                     type="button"
                     onClick={() => setVideoViewMode("table")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                      videoViewMode === "table"
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${videoViewMode === "table"
                         ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
                         : "text-slate-500"
-                    }`}
+                      }`}
                   >
                     Table
                   </button>
                   <button
                     type="button"
                     onClick={() => setVideoViewMode("cards")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                      videoViewMode === "cards"
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${videoViewMode === "cards"
                         ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
                         : "text-slate-500"
-                    }`}
+                      }`}
                   >
                     Cards
                   </button>
@@ -650,48 +651,48 @@ export default function YouTubeAnalytics() {
                 </table>
               </div>
             ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredSortedVideos.map((v) => (
-                <a
-                  key={v.id}
-                  href={v.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 hover:border-red-300 transition-all flex gap-3.5 group"
-                >
-                  {v.thumbnail && (
-                    <img
-                      src={v.thumbnail}
-                      alt={v.title}
-                      className="w-28 h-16 rounded-xl object-cover shrink-0 bg-slate-200"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${v.isShort ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700"}`}>
-                          {v.isShort ? "Short" : "Video"}
-                        </span>
-                        <span className="text-[10px] font-bold text-slate-400">{fmtDuration(v.durationSeconds)}</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredSortedVideos.map((v) => (
+                  <a
+                    key={v.id}
+                    href={v.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 hover:border-red-300 transition-all flex gap-3.5 group"
+                  >
+                    {v.thumbnail && (
+                      <img
+                        src={v.thumbnail}
+                        alt={v.title}
+                        className="w-28 h-16 rounded-xl object-cover shrink-0 bg-slate-200"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${v.isShort ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700"}`}>
+                            {v.isShort ? "Short" : "Video"}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-400">{fmtDuration(v.durationSeconds)}</span>
+                        </div>
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-100 line-clamp-2 group-hover:text-red-600 transition-colors">
+                          {v.title}
+                        </p>
                       </div>
-                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100 line-clamp-2 group-hover:text-red-600 transition-colors">
-                        {v.title}
-                      </p>
+                      <div className="flex items-center gap-3 text-[11px] font-bold text-slate-500 mt-1.5">
+                        <span className="flex items-center gap-1"><Eye className="w-3 h-3" /> {fmtInt(v.views)}</span>
+                        <span className="flex items-center gap-1"><ThumbsUp className="w-3 h-3" /> {fmtInt(v.likes)}</span>
+                        <span className="flex items-center gap-1"><MessageSquare className="w-3 h-3" /> {fmtInt(v.comments)}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] font-bold text-slate-500 mt-1.5">
-                      <span className="flex items-center gap-1"><Eye className="w-3 h-3" /> {fmtInt(v.views)}</span>
-                      <span className="flex items-center gap-1"><ThumbsUp className="w-3 h-3" /> {fmtInt(v.likes)}</span>
-                      <span className="flex items-center gap-1"><MessageSquare className="w-3 h-3" /> {fmtInt(v.comments)}</span>
-                    </div>
-                  </div>
-                </a>
-              ))}
-              {filteredSortedVideos.length === 0 && (
-                <p className="text-xs font-semibold text-slate-400 col-span-2 py-4 text-center">
-                  No public uploads found for this filter.
-                </p>
-              )}
-            </div>
+                  </a>
+                ))}
+                {filteredSortedVideos.length === 0 && (
+                  <p className="text-xs font-semibold text-slate-400 col-span-2 py-4 text-center">
+                    No public uploads found for this filter.
+                  </p>
+                )}
+              </div>
             )}
           </div>
 
@@ -814,11 +815,10 @@ export default function YouTubeAnalytics() {
                           key={m.id}
                           type="button"
                           onClick={() => setV2ChartMetric(m.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                            v2ChartMetric === m.id
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${v2ChartMetric === m.id
                               ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm"
                               : "text-slate-500"
-                          }`}
+                            }`}
                         >
                           {m.label}
                         </button>

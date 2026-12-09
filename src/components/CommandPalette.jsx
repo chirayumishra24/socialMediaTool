@@ -19,9 +19,11 @@ import {
   X,
   PlusCircle,
   TrendingUp,
+  Target,
+  ShieldAlert,
 } from "lucide-react";
 
-export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAction }) {
+export default function CommandPalette({ isOpen, onClose, onSelectTab, allowedTabs }) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -29,6 +31,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
     () => [
       {
         id: "nav-dashboard",
+        tabId: "dashboard",
         title: "Go to Dashboard",
         category: "Navigation",
         icon: TrendingUp,
@@ -37,6 +40,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-studio",
+        tabId: "studio",
         title: "Open Content Studio",
         category: "Navigation",
         icon: Video,
@@ -45,6 +49,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-research",
+        tabId: "research",
         title: "Open R&D Research Lab",
         category: "Navigation",
         icon: FlaskConical,
@@ -53,6 +58,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-calendar",
+        tabId: "calendar",
         title: "Open Content Calendar",
         category: "Navigation",
         icon: Calendar,
@@ -61,6 +67,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-approval",
+        tabId: "approval",
         title: "Open Approval Queue",
         category: "Navigation",
         icon: CheckSquare,
@@ -69,6 +76,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-composer",
+        tabId: "composer",
         title: "Compose New Post",
         category: "Actions",
         icon: PlusCircle,
@@ -76,15 +84,41 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
         action: () => onSelectTab("composer"),
       },
       {
-        id: "nav-instagram",
-        title: "Audit Instagram Profile",
-        category: "Tools",
+        id: "nav-ig-analytics",
+        tabId: "instagram-analytics",
+        title: "Open Instagram Analytics",
+        category: "Analytics",
         icon: Camera,
+        action: () => onSelectTab("instagram-analytics"),
+      },
+      {
+        id: "nav-instagram",
+        tabId: "instagram-analyzer",
+        title: "Audit Instagram Profile",
+        category: "Analytics",
+        icon: Sparkles,
         shortcut: "A I",
         action: () => onSelectTab("instagram-analyzer"),
       },
       {
+        id: "nav-yt-analytics",
+        tabId: "youtube-analytics",
+        title: "Open YouTube Analytics",
+        category: "Analytics",
+        icon: Video,
+        action: () => onSelectTab("youtube-analytics"),
+      },
+      {
+        id: "nav-targets",
+        tabId: "targets",
+        title: "Open Targets & SME Sheet",
+        category: "Analytics",
+        icon: Target,
+        action: () => onSelectTab("targets"),
+      },
+      {
         id: "nav-discover",
+        tabId: "discover",
         title: "Search Educational Signals & News",
         category: "Tools",
         icon: Compass,
@@ -93,6 +127,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-campaign-hub",
+        tabId: "campaign-hub",
         title: "Export Campaigns & Audiences (Excel)",
         category: "Tools",
         icon: FileSpreadsheet,
@@ -101,31 +136,44 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-analytics",
+        tabId: "analytics",
         title: "Channel & Executive Analytics",
-        category: "Navigation",
+        category: "Analytics",
         icon: BarChart3,
         action: () => onSelectTab("analytics"),
       },
       {
         id: "nav-settings",
+        tabId: "settings",
         title: "Connected Meta Channels & Settings",
         category: "System",
         icon: Sliders,
         action: () => onSelectTab("settings"),
+      },
+      {
+        id: "nav-admin",
+        tabId: "admin",
+        title: "Super Admin Portal (Users & Brands)",
+        category: "System",
+        icon: ShieldAlert,
+        action: () => onSelectTab("admin"),
       },
     ],
     [onSelectTab]
   );
 
   const filteredActions = useMemo(() => {
-    if (!query.trim()) return ACTIONS;
+    const permitted = allowedTabs instanceof Set
+      ? ACTIONS.filter((a) => !a.tabId || allowedTabs.has(a.tabId))
+      : ACTIONS;
+    if (!query.trim()) return permitted;
     const q = query.toLowerCase();
-    return ACTIONS.filter(
+    return permitted.filter(
       (a) =>
         a.title.toLowerCase().includes(q) ||
         a.category.toLowerCase().includes(q)
     );
-  }, [query, ACTIONS]);
+  }, [query, ACTIONS, allowedTabs]);
 
   useEffect(() => {
     setSelectedIndex(0);

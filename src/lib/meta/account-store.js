@@ -20,6 +20,7 @@ const CACHE_TTL_MS = 60 * 1000;
 let firestoreDb = null;
 const memoryAccounts = new Map();
 let lastLoadedAt = 0;
+let inFlightLoad = null;
 
 async function getFirestore() {
   if (firestoreDb) return firestoreDb;
@@ -51,41 +52,53 @@ async function getFirestore() {
 
 export function invalidateAccountCache() {
   lastLoadedAt = 0;
+  inFlightLoad = null;
 }
 
 /**
  * Load dynamic accounts from Firestore into the shared in-process registry.
- * Cached for 60s; invalidated on writes.
+ * Cached for 60s and deduplicated across concurrent cold-start callers.
  */
 export async function ensureAccountsLoaded(force = false) {
   if (!force && lastLoadedAt && Date.now() - lastLoadedAt < CACHE_TTL_MS) {
     return getAllAccounts();
   }
-
-  const db = await getFirestore();
-  if (db) {
-    try {
-      const snap = await db.collection(COLLECTION).get();
-      const rows = [];
-      memoryAccounts.clear();
-      snap.forEach((doc) => {
-        const data = doc.data();
-        if (data?.id) {
-          memoryAccounts.set(data.id, data);
-          rows.push(data);
-        }
-      });
-      registerDynamicAccounts(rows, { replace: true });
-      lastLoadedAt = Date.now();
-      return getAllAccounts();
-    } catch (err) {
-      console.error("[Account Store] Firestore read failed:", err.message);
-    }
+  if (!force && inFlightLoad) {
+    return inFlightLoad;
   }
 
-  registerDynamicAccounts([...memoryAccounts.values()], { replace: true });
-  lastLoadedAt = Date.now();
-  return getAllAccounts();
+  inFlightLoad = (async () => {
+    const db = await getFirestore();
+    if (db) {
+      try {
+        const snap = await db.collection(COLLECTION).get();
+        const rows = [];
+        memoryAccounts.clear();
+        snap.forEach((doc) => {
+          const data = doc.data();
+          if (data?.id) {
+            memoryAccounts.set(data.id, data);
+            rows.push(data);
+          }
+        });
+        registerDynamicAccounts(rows, { replace: true });
+        lastLoadedAt = Date.now();
+        return getAllAccounts();
+      } catch (err) {
+        console.error("[Account Store] Firestore read failed:", err.message);
+      }
+    }
+
+    registerDynamicAccounts([...memoryAccounts.values()], { replace: true });
+    lastLoadedAt = Date.now();
+    return getAllAccounts();
+  })();
+
+  try {
+    return await inFlightLoad;
+  } finally {
+    inFlightLoad = null;
+  }
 }
 
 /** Async strict account resolver for server routes (ensures dynamic accounts are loaded). */

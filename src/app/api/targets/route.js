@@ -19,9 +19,37 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const SHEET_CACHE_ACCOUNT = "skillizee";
-const SHEET_CACHE_KEY = "sme_target_sheet_v1";
 const SHEET_CACHE_TTL_MS = 10 * 60 * 1000;
+const sheetMemCache =
+  globalThis.__skzTargetSheetCache ||
+  (globalThis.__skzTargetSheetCache = { rows: null, fetchedAt: null, fetchedAtMs: 0, inFlight: null });
+
+async function loadTargetSheetCached(forceRefresh) {
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    sheetMemCache.rows &&
+    now - sheetMemCache.fetchedAtMs < SHEET_CACHE_TTL_MS
+  ) {
+    return { rows: sheetMemCache.rows, fetchedAt: sheetMemCache.fetchedAt };
+  }
+  if (!forceRefresh && sheetMemCache.inFlight) {
+    return sheetMemCache.inFlight;
+  }
+  sheetMemCache.inFlight = (async () => {
+    const rows = await fetchTargetSheetRows();
+    const fetchedAt = new Date().toISOString();
+    sheetMemCache.rows = rows;
+    sheetMemCache.fetchedAt = fetchedAt;
+    sheetMemCache.fetchedAtMs = Date.now();
+    return { rows, fetchedAt };
+  })();
+  try {
+    return await sheetMemCache.inFlight;
+  } finally {
+    sheetMemCache.inFlight = null;
+  }
+}
 
 function matchAccountForBrandKey(brandKey, accounts) {
   const exact = accounts.find((a) => a.id === brandKey);
@@ -193,26 +221,14 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
 
-    let sheetRows = null;
-    let sheetFetchedAt = null;
-    if (!forceRefresh) {
-      const cachedSheet = await getCachedMetaResponse(SHEET_CACHE_ACCOUNT, SHEET_CACHE_KEY, {
-        ttlMs: SHEET_CACHE_TTL_MS,
-      });
-      if (Array.isArray(cachedSheet?.data?.rows)) {
-        sheetRows = cachedSheet.data.rows;
-        sheetFetchedAt = cachedSheet.fetchedAt;
-      }
-    }
-
-    if (!sheetRows) {
-      sheetRows = await fetchTargetSheetRows();
-      sheetFetchedAt = new Date().toISOString();
-      await setCachedMetaResponse(SHEET_CACHE_ACCOUNT, SHEET_CACHE_KEY, { rows: sheetRows }).catch(() => {});
-    }
+    const { rows: sheetRows, fetchedAt: sheetFetchedAt } = await loadTargetSheetCached(forceRefresh);
 
     const allAccounts = await listPublicAccounts();
-    const visibleAccounts = allAccounts.filter((a) => canAccessAccount(auth.session, a.id));
+    const isAccountScoped =
+      !auth.session.isAdmin &&
+      !auth.session.roles?.includes("superadmin") &&
+      Array.isArray(auth.session.allowedAccounts) &&
+      auth.session.allowedAccounts.length > 0;
 
     const distinctBrands = Array.from(new Set(sheetRows.map((r) => r.brandKey)));
     const brandMap = {};
@@ -220,9 +236,11 @@ export async function GET(req) {
     await Promise.all(
       distinctBrands.map(async (brandKey) => {
         const matchedAccount = matchAccountForBrandKey(brandKey, allAccounts);
-        // Respect allowedAccounts when user has scoped brand permissions
-        if (matchedAccount && !canAccessAccount(auth.session, matchedAccount.id)) {
-          return;
+        if (isAccountScoped) {
+          const allowed = matchedAccount
+            ? canAccessAccount(auth.session, matchedAccount.id)
+            : canAccessAccount(auth.session, brandKey);
+          if (!allowed) return;
         }
         const snapshot = await getAccountMetricsSnapshot(matchedAccount, forceRefresh);
         brandMap[brandKey] = {
@@ -241,7 +259,7 @@ export async function GET(req) {
 
     const visibleBrandKeys = new Set(Object.keys(brandMap));
     const alignedRows = sheetRows
-      .filter((r) => visibleBrandKeys.has(r.brandKey) || visibleAccounts.length === allAccounts.length)
+      .filter((r) => visibleBrandKeys.has(r.brandKey))
       .map((row) => {
         const bundle = brandMap[row.brandKey];
         const actuals = resolveActualForRow(row, bundle?.snapshot || null);

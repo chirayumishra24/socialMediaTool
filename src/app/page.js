@@ -353,6 +353,7 @@ function AppContent({ defaultTab = "dashboard" }) {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
+        allowedTabs={allowedTabs}
         onSelectTab={(tabId) => {
           if (!allowedTabs.has(tabId)) return;
           if (tabId === "composer") {

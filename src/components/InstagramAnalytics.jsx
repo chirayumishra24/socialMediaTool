@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Users,
   Eye,
@@ -99,6 +99,11 @@ export default function InstagramAnalytics() {
   const [formatFilter, setFormatFilter] = useState("all"); // "all" | "REEL" | "CAROUSEL" | "STATIC"
   const [sortBy, setSortBy] = useState("interactions"); // "interactions" | "likes" | "comments" | "engagement" | "date"
   const [viewMode, setViewMode] = useState("table"); // "table" | "cards"
+
+  useEffect(() => {
+    setHandleInput("");
+    setSubmittedHandle("");
+  }, [activeAccount.id]);
 
   const overviewQuery = useCachedMeta({
     accountId: activeAccount.id,

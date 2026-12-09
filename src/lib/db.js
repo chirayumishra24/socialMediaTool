@@ -142,20 +142,28 @@ if (firestoreDb) {
   seedFirestoreIfEmpty();
 }
 
+function normalizeProtectedRoles(user) {
+  if (!user || !isProtectedAdmin(user.email)) return user;
+  const roles = new Set(Array.isArray(user.roles) ? user.roles : []);
+  roles.add("superadmin");
+  roles.add("admin");
+  return { ...user, isAdmin: true, roles: Array.from(roles) };
+}
+
 export async function getUsers() {
   if (firestoreDb) {
     try {
       const snapshot = await firestoreDb.collection("skilizee_users").get();
       const users = [];
       snapshot.forEach(doc => {
-        users.push(doc.data());
+        users.push(normalizeProtectedRoles(doc.data()));
       });
       return users;
     } catch (err) {
       console.error("Firestore getUsers failed, falling back to local file:", err);
     }
   }
-  return readLocalDb();
+  return readLocalDb().map(normalizeProtectedRoles);
 }
 
 export async function saveUser(user) {
