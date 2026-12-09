@@ -251,39 +251,22 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
       
       {/* ─── META STATUS BANNER ────────────────────────────────────────── */}
       {statusIsCurrent && !metaStatus.connected ? (
-        <div className="bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-indigo-200/80 dark:border-indigo-900/60 rounded-3xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm backdrop-blur-sm">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200 dark:shadow-none shrink-0">
-              <Zap className="w-6 h-6 fill-current animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                  Meta is not connected for {activeAccount.name}
-                </h4>
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase">
-                  Action needed
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1 max-w-2xl leading-relaxed">
-                Connect <span className="font-bold text-slate-800 dark:text-slate-200">@{activeAccount.defaultUsername}</span> to load live posts, insights and publishing. {metaStatus.message || ""}
-              </p>
-            </div>
+        <div className="bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-indigo-200/80 dark:border-indigo-900/60 rounded-3xl p-5 flex items-center gap-4 shadow-sm backdrop-blur-sm">
+          <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200 dark:shadow-none shrink-0">
+            <Zap className="w-5 h-5 fill-current animate-pulse" />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => onNavigate("settings")}
-              className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 shadow-sm transition-all cursor-pointer"
-            >
-              Connect Meta
-            </button>
-            <button
-              onClick={() => onNavigate("instagram-analyzer")}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all shadow-md shadow-indigo-200 dark:shadow-none cursor-pointer flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Deep Profile Audit</span>
-            </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                Meta is not connected for {activeAccount.name}
+              </h4>
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase">
+                Action needed
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1 leading-relaxed">
+              Connect <span className="font-bold text-slate-800 dark:text-slate-200">@{activeAccount.defaultUsername}</span> from Settings → Meta Channels or Admin Portal to load live Meta insights.
+            </p>
           </div>
         </div>
       ) : null}
@@ -502,13 +485,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 Side-by-side tabular comparison of Instagram (@{handle}) &amp; YouTube ({ytChannel?.handle || activeAccount.youtubeChannel || "Unlinked"})
               </p>
             </div>
-            <button
-              onClick={() => onNavigate("youtube-analytics")}
-              className="text-xs font-bold text-red-600 hover:underline cursor-pointer flex items-center gap-1 shrink-0"
-            >
-              <span>Open YouTube Dashboard</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <MeasuredChip />
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800">
@@ -960,27 +937,18 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
               </h3>
               <span className="text-[10px] font-bold text-slate-400">@{handle}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg">
-                <button
-                  onClick={() => setPostsViewMode("cards")}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "cards" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
-                >
-                  Cards
-                </button>
-                <button
-                  onClick={() => setPostsViewMode("table")}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "table" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
-                >
-                  Table
-                </button>
-              </div>
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg">
               <button
-                onClick={() => onNavigate("campaign-hub")}
-                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
+                onClick={() => setPostsViewMode("cards")}
+                className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "cards" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
               >
-                <span>View All</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                Cards
+              </button>
+              <button
+                onClick={() => setPostsViewMode("table")}
+                className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "table" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
+              >
+                Table
               </button>
             </div>
           </div>
@@ -1053,7 +1021,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                   {post.caption || "(no caption)"}
                 </p>
 
-                {/* Metrics + Action Row */}
+                {/* Metrics Row */}
                 <div className="flex items-center justify-between pt-1 border-t border-slate-200/40 dark:border-slate-700/40 text-[11px] text-slate-500 dark:text-slate-400 font-bold">
                   <div className="flex items-center gap-3">
                     <span className="flex items-center gap-1 text-rose-500">
@@ -1068,20 +1036,9 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                       </span>
                     )}
                   </div>
-
-                  <button
-                    onClick={() => {
-                      if (onGoToStudio) {
-                        onGoToStudio(post.caption);
-                      } else {
-                        onNavigate("studio");
-                      }
-                    }}
-                    className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-0.5 opacity-90 group-hover:opacity-100 cursor-pointer"
-                  >
-                    <span>Remix</span>
-                    <ArrowUpRight className="w-3 h-3" />
-                  </button>
+                  <span className="text-[10px] font-black text-slate-400">
+                    {fmtInt(interactionsOf(post))} total
+                  </span>
                 </div>
               </div>
             ))}
@@ -1108,12 +1065,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 Avg interactions on posts using each tag vs your average post (tags on 2+ posts)
               </p>
             </div>
-            <button
-              onClick={() => onNavigate("composer")}
-              className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 transition-all cursor-pointer"
-            >
-              + Create Post with Tags
-            </button>
+            <MeasuredChip />
           </div>
 
           {/* Hashtag Cards Grid */}
@@ -1126,14 +1078,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
             {tagLift.map((item, i) => (
               <div
                 key={item.tag}
-                className={`p-3.5 rounded-2xl border ${TAG_COLORS[i % TAG_COLORS.length]} flex flex-col justify-between gap-2 transition-all hover:scale-[1.02] cursor-pointer`}
-                onClick={() => {
-                  if (onGoToStudio) {
-                    onGoToStudio(item.tag);
-                  } else {
-                    onNavigate("composer");
-                  }
-                }}
+                className={`p-3.5 rounded-2xl border ${TAG_COLORS[i % TAG_COLORS.length]} flex flex-col justify-between gap-2`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black">{item.tag}</span>
@@ -1161,7 +1106,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
         </div>
 
-        {/* RIGHT: Audience Demographics (Measured Highlights + Link to Deep Insights) */}
+        {/* RIGHT: Audience Demographics (Measured Highlights) */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1170,13 +1115,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 Audience Demographics
               </h3>
             </div>
-            <button
-              onClick={() => onNavigate("analytics")}
-              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <span>Deep Insights</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <MeasuredChip />
           </div>
 
           {overview?.demographics ? (
@@ -1227,96 +1166,11 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                   ? "Loading audience demographics from Meta…"
                   : "Follower age, gender, city and country appear once Meta demographic breakdowns are available (100+ followers)."}
               </p>
-              <button
-                onClick={() => onNavigate("analytics")}
-                className="px-4 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <span>Open Analytics → Deep Insights</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
             </div>
           )}
         </div>
 
       </div>
-
-      {/* ─── ROW 4: AI AGENT ACTION CARDS (3 COLS) ──────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        
-        {/* Action 1: Research Lab */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Zap className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-black text-slate-900 dark:text-white">
-              AI Educational Signals &amp; R&amp;D
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              Crawl YouTube, Reddit, Instagram and News for educational policy changes (NEP 2026, AI in classroom) to generate viral hooks.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate("research")}
-            className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all shadow-md shadow-indigo-200 dark:shadow-none cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <span>Launch Research Lab</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Action 2: Multi-Format Content Studio */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="w-10 h-10 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-black text-slate-900 dark:text-white">
-              AI Multi-Format Studio
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              Generate 30-second Reels, high-converting carousel slides, and LinkedIn thought-leadership bundles in 1 click.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate("studio")}
-            className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-all shadow-md shadow-purple-200 dark:shadow-none cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <span>Open Content Studio</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Action 3: Meta Broadcast Calendar */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-black text-slate-900 dark:text-white">
-              Automated 30-Day Broadcast Calendar
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              Auto-fill your monthly posting grid from this account’s measured follower-activity and post-performance data.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate("calendar")}
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-md shadow-emerald-200 dark:shadow-none cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <span>Plan Content Calendar</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-      </div>
-
-      {/* ─── ROW 5: SAVED STRATEGIES & CONTENT LIBRARY ─────────────────── */}
-      <SavedStrategiesSection
-        onNavigate={onNavigate}
-        onStartResearch={onStartResearch}
-        onGoToStudio={onGoToStudio}
-      />
 
     </div>
   );

@@ -109,6 +109,7 @@ import ContentCalendar from "@/components/ContentCalendar";
 import ApprovalBoard from "@/components/ApprovalBoard";
 import DiscoverHub from "@/components/DiscoverHub";
 import Analytics from "@/components/Analytics";
+import InstagramAnalytics from "@/components/InstagramAnalytics";
 import YouTubeAnalytics from "@/components/YouTubeAnalytics";
 import AdminPanel from "@/components/AdminPanel";
 import InstagramAnalyzer from "@/components/InstagramAnalyzer";
@@ -136,6 +137,7 @@ const TAB_BREADCRUMBS = {
   approval: { group: "Studio", page: "Approval Queue", desc: "Review, edit, and approve AI-generated content before publishing" },
   calendar: { group: "Schedule", page: "Content Calendar", desc: "Visual timeline, best-time-to-post indicators & scheduling grid" },
   "instagram-analyzer": { group: "Analytics", page: "Instagram Profile Audit", desc: "Analyze profile engagement, top formats, and hashtag intelligence" },
+  "instagram-analytics": { group: "Analytics", page: "Instagram Analytics", desc: "Followers, reach, Reels vs Carousels performance & post-level metrics" },
   "youtube-analytics": { group: "Analytics", page: "YouTube Analytics", desc: "Channel subscribers, Shorts vs Long performance & video engagement" },
   "campaign-hub": { group: "Analytics", page: "Campaign & Audience Hub", desc: "Review multi-channel campaigns, student outreach, and export data" },
   analytics: { group: "Analytics", page: "Channel Analytics", desc: "Executive pipeline velocity and deep engagement metrics" },
@@ -207,6 +209,7 @@ function AppContent({ defaultTab = "dashboard" }) {
         "approval",
         "calendar",
         "instagram-analyzer",
+        "instagram-analytics",
         "youtube-analytics",
         "campaign-hub",
         "analytics",
@@ -215,6 +218,7 @@ function AppContent({ defaultTab = "dashboard" }) {
     } else {
       if (canInstagramAnalytics) {
         tabs.add("instagram-analyzer");
+        tabs.add("instagram-analytics");
         tabs.add("analytics");
       }
       if (canYoutubeAnalytics) {
@@ -228,6 +232,7 @@ function AppContent({ defaultTab = "dashboard" }) {
   const analyticsNavItems = useMemo(() => {
     const items = [];
     if (canInstagramAnalytics) {
+      items.push({ id: "instagram-analytics", label: "📸 Instagram Analytics" });
       items.push({ id: "instagram-analyzer", label: "✨ IG Profile Audit" });
     }
     if (canYoutubeAnalytics) {
@@ -244,7 +249,7 @@ function AppContent({ defaultTab = "dashboard" }) {
 
   const firstAllowedTab = useMemo(() => {
     if (allowedTabs.has("dashboard")) return "dashboard";
-    if (allowedTabs.has("instagram-analyzer")) return "instagram-analyzer";
+    if (allowedTabs.has("instagram-analytics")) return "instagram-analytics";
     if (allowedTabs.has("youtube-analytics")) return "youtube-analytics";
     return Array.from(allowedTabs)[0] || "dashboard";
   }, [allowedTabs]);
@@ -452,7 +457,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 <SidebarGroupNav
                   icon={BarChart3}
                   label="Analytics"
-                  active={["instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
+                  active={["instagram-analytics", "instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
                   activeTab={activeTab}
                   onSelectTab={(id) => {
                     setActiveTab(id);
@@ -705,7 +710,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 icon={BarChart3}
                 label="Analytics"
                 collapsed={isSidebarCollapsed}
-                active={["instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
+                active={["instagram-analytics", "instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
                 activeTab={activeTab}
                 onSelectTab={setActiveTab}
                 items={analyticsNavItems}
@@ -741,7 +746,9 @@ function AppContent({ defaultTab = "dashboard" }) {
                   color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
                   icon={Instagram}
                   label="Instagram Analytics"
-                  onClick={() => setActiveTab("instagram-analyzer")}
+                  onClick={() => {
+                    if (canInstagramAnalytics) setActiveTab("instagram-analytics");
+                  }}
                 />
                 <SocialIcon
                   color="bg-[#0077b5]"
@@ -773,7 +780,9 @@ function AppContent({ defaultTab = "dashboard" }) {
                 color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
                 icon={Instagram}
                 label="Instagram Analytics"
-                onClick={() => setActiveTab("instagram-analyzer")}
+                onClick={() => {
+                  if (canInstagramAnalytics) setActiveTab("instagram-analytics");
+                }}
               />
               <SocialIcon
                 size="sm"
@@ -1070,6 +1079,7 @@ function AppContent({ defaultTab = "dashboard" }) {
             )}
             {activeTab === "discover" && allowedTabs.has("discover") && <DiscoverHub onStartResearch={handleStartResearch} />}
             {activeTab === "analytics" && allowedTabs.has("analytics") && <Analytics />}
+            {activeTab === "instagram-analytics" && allowedTabs.has("instagram-analytics") && <InstagramAnalytics />}
             {activeTab === "youtube-analytics" && allowedTabs.has("youtube-analytics") && <YouTubeAnalytics />}
             {activeTab === "campaign-hub" && allowedTabs.has("campaign-hub") && <CampaignHub />}
             {activeTab === "instagram-analyzer" && allowedTabs.has("instagram-analyzer") && <InstagramAnalyzer />}
