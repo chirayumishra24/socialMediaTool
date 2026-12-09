@@ -875,7 +875,7 @@ function AppContent({ defaultTab = "dashboard" }) {
 
           {/* Header Action Tools */}
           <div className="flex items-center gap-3 self-end sm:self-auto">
-            {(hasFullStudio || canInstagramAnalytics) && <SyncStatus account={activeAccount} />}
+            {hasFullStudio && <SyncStatus account={activeAccount} />}
             {/* Quick Action "+ Create" Dropdown */}
             {hasFullStudio && (
             <div className="relative">
