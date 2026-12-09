@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateStrategy } from "@/lib/ai/strategy-agent";
 import { setActiveStrategy } from "@/lib/ai/strategy-context";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -9,7 +9,7 @@ export const maxDuration = 60;
 export async function POST(req) {
   try {
     const { profileData, profileContext, accountId: rawAccountId } = await req.json().catch(() => ({}));
-    const accountId = parseAccountId(rawAccountId);
+    const accountId = await resolveServerAccountId(rawAccountId);
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }

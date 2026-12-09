@@ -494,6 +494,88 @@ export async function completeOAuthFlow(code, accountId) {
 }
 
 /**
+ * Connect an account directly using an Access Token + Instagram Business Account ID
+ * (and optional Facebook Page ID) without an interactive OAuth round-trip.
+ * Validates the token and discovers the IG handle/avatar from Meta Graph API.
+ */
+export async function saveDirectMetaCredentials(
+  accountId,
+  { accessToken, igAccountId, fbPageId = "" } = {}
+) {
+  assertAccountId(accountId, "saveDirectMetaCredentials");
+  const token = String(accessToken || "").trim();
+  const igId = String(igAccountId || "").trim();
+  const pageId = String(fbPageId || "").trim();
+
+  if (!token) throw new Error("Access Token is required");
+  if (!igId && !pageId) throw new Error("Instagram Business Account ID or Facebook Page ID is required");
+
+  let igInfo = null;
+  if (igId) {
+    const igUrl = buildGraphUrl(
+      `/${igId}`,
+      {
+        fields: "id,username,name,profile_picture_url,followers_count",
+        access_token: token,
+      },
+      undefined,
+      accountId
+    );
+    const igRes = await fetch(igUrl, { cache: "no-store" });
+    const igData = await igRes.json().catch(() => ({}));
+    if (!igRes.ok || igData?.error) {
+      throw new Error(igData?.error?.message || `Failed to verify Instagram Account ID ${igId}`);
+    }
+    igInfo = {
+      igAccountId: igData.id || igId,
+      username: igData.username || "",
+      name: igData.name || igData.username || "",
+      profilePic: igData.profile_picture_url || "",
+      followers: Number(igData.followers_count || 0),
+    };
+  }
+
+  let fbInfo = null;
+  if (pageId) {
+    const fbUrl = buildGraphUrl(
+      `/${pageId}`,
+      { fields: "id,name,access_token", access_token: token },
+      undefined,
+      accountId
+    );
+    const fbRes = await fetch(fbUrl, { cache: "no-store" });
+    const fbData = await fbRes.json().catch(() => ({}));
+    if (!fbRes.ok || fbData?.error) {
+      throw new Error(fbData?.error?.message || `Failed to verify Facebook Page ID ${pageId}`);
+    }
+    fbInfo = {
+      pageId: fbData.id || pageId,
+      pageName: fbData.name || "",
+      pageAccessToken: fbData.access_token || token,
+    };
+  }
+
+  const tokenData = {
+    accessToken: token,
+    expiresAt: null,
+    isShortLived: false,
+    isDirectToken: true,
+    fbPageId: fbInfo?.pageId || "",
+    fbPageName: fbInfo?.pageName || "",
+    pageAccessToken: fbInfo?.pageAccessToken || "",
+    igAccountId: igInfo?.igAccountId || "",
+    igUsername: igInfo?.username || "",
+    igName: igInfo?.name || "",
+    igProfilePic: igInfo?.profilePic || "",
+    igFollowers: igInfo?.followers || 0,
+    connectedAt: new Date().toISOString(),
+    lastRefreshedAt: new Date().toISOString(),
+  };
+
+  return saveTokenData(tokenData, accountId);
+}
+
+/**
  * Get full connection status for the UI.
  * @param {string} accountId
  */

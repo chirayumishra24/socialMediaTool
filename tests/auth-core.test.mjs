@@ -10,6 +10,11 @@ import {
   verifyToken,
   isPublicApiRequest,
   decideApiAccess,
+  hasToolAccess,
+  hasFullStudioAccess,
+  canAccessInstagramAnalytics,
+  canAccessYoutubeAnalytics,
+  canAccessAccount,
   LOGIN_POLICY,
   lockRemainingMs,
   nextFailureRecord,
@@ -147,6 +152,34 @@ test("decideApiAccess: roles gate tool and admin routes", () => {
   // A user without this tool's role can still ask who they are and hop to a sibling tool.
   assert.equal(decideApiAccess({ pathname: "/api/auth/me", session: linkedinOnly }).allow, true);
   assert.equal(decideApiAccess({ pathname: "/api/auth/sso", session: linkedinOnly }).allow, true);
+});
+
+test("analytics-only roles gate Instagram/YouTube analytics vs full studio and account scope", () => {
+  const igOnly = { sub: "ig@s.io", roles: ["analytics_instagram"], allowedAccounts: ["skillizee"], isAdmin: false };
+  const ytOnly = { sub: "yt@s.io", roles: ["analytics_youtube"], isAdmin: false };
+
+  assert.equal(hasToolAccess(igOnly), true);
+  assert.equal(hasFullStudioAccess(igOnly), false);
+  assert.equal(canAccessInstagramAnalytics(igOnly), true);
+  assert.equal(canAccessYoutubeAnalytics(igOnly), false);
+  assert.equal(canAccessAccount(igOnly, "skillizee"), true);
+  assert.equal(canAccessAccount(igOnly, "other-brand"), false);
+  assert.equal(canAccessAccount(ytOnly, "other-brand"), true);
+
+  // IG analytics user gets IG endpoints, blocked from YouTube, studio, publish, and admin
+  assert.equal(decideApiAccess({ pathname: "/api/meta/status", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/insights", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/insights/deep", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/instagram/scrape", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/youtube/analytics", session: igOnly }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/generate", session: igOnly }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: igOnly }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/admin/users", session: igOnly }).status, 403);
+
+  // YT analytics user gets YouTube analytics, blocked from IG scrape & publishing
+  assert.equal(decideApiAccess({ pathname: "/api/youtube/analytics", session: ytOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/instagram/scrape", session: ytOnly }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: ytOnly }).status, 403);
 });
 
 // ─── login throttling ────────────────────────────────────────────────────────

@@ -1,20 +1,36 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle, Building2, Target, Key, Globe, Link2, Video, Camera } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { useEscapeKey } from "@/lib/useEscapeKey";
+import { useAccount } from "@/lib/AccountContext";
+
+const COLOR_PRESET_OPTIONS = [
+  { id: "indigo", label: "Indigo", dot: "bg-indigo-600" },
+  { id: "emerald", label: "Emerald", dot: "bg-emerald-600" },
+  { id: "purple", label: "Purple", dot: "bg-purple-600" },
+  { id: "rose", label: "Rose", dot: "bg-rose-600" },
+  { id: "amber", label: "Amber", dot: "bg-amber-600" },
+  { id: "sky", label: "Sky", dot: "bg-sky-600" },
+];
 
 export default function AdminPanel() {
   const toast = useToast();
+  const { accounts: contextAccounts, refreshAccounts } = useAccount();
+  const [activeSection, setActiveSection] = useState("users");
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [confirmDeleteEmail, setConfirmDeleteEmail] = useState(null);
-  useEscapeKey(Boolean(confirmDeleteEmail), () => setConfirmDeleteEmail(null));
+  const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState(null);
+  useEscapeKey(Boolean(confirmDeleteEmail || confirmDeleteAccountId), () => {
+    setConfirmDeleteEmail(null);
+    setConfirmDeleteAccountId(null);
+  });
 
-  // Form states
+  // User form states
   const [isEditing, setIsEditing] = useState(false);
   const [email, setEmail] = useState("");
   // Protected admins (server-flagged) keep their admin rights and roles.
@@ -24,14 +40,52 @@ export default function AdminPanel() {
   const [roles, setRoles] = useState({
     linkedin: false,
     social_media: false,
+    analytics_instagram: false,
+    analytics_youtube: false,
     podcast: false,
     admin: false
   });
+  const [allowedAccounts, setAllowedAccounts] = useState([]);
   const [isAdminRole, setIsAdminRole] = useState(false);
+
+  // Dynamic accounts management states
+  const [adminAccounts, setAdminAccounts] = useState([]);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [isEditingAccount, setIsEditingAccount] = useState(false);
+  const [accId, setAccId] = useState("");
+  const [accName, setAccName] = useState("");
+  const [accShortName, setAccShortName] = useState("");
+  const [accColor, setAccColor] = useState("indigo");
+  const [accUsername, setAccUsername] = useState("");
+  const [accYoutube, setAccYoutube] = useState("");
+  const [accMetaAppId, setAccMetaAppId] = useState("");
+  const [accMetaAppSecret, setAccMetaAppSecret] = useState("");
+  const [accAccessToken, setAccAccessToken] = useState("");
+  const [accIgAccountId, setAccIgAccountId] = useState("");
+  const [accFbPageId, setAccFbPageId] = useState("");
+
+  const fetchAccounts = useCallback(async () => {
+    setAccountsLoading(true);
+    try {
+      const res = await fetch("/api/admin/accounts");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to fetch accounts");
+      }
+      const data = await res.json();
+      setAdminAccounts(data.accounts || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAccountsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+    fetchAccounts();
+  }, [fetchAccounts]);
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -67,9 +121,12 @@ export default function AdminPanel() {
     setRoles({
       linkedin: false,
       social_media: false,
+      analytics_instagram: false,
+      analytics_youtube: false,
       podcast: false,
       admin: false
     });
+    setAllowedAccounts([]);
     setIsAdminRole(false);
     setError("");
   };
@@ -82,11 +139,126 @@ export default function AdminPanel() {
     setRoles({
       linkedin: editingUser.roles.includes("linkedin"),
       social_media: editingUser.roles.includes("social_media"),
+      analytics_instagram: editingUser.roles.includes("analytics_instagram"),
+      analytics_youtube: editingUser.roles.includes("analytics_youtube"),
       podcast: editingUser.roles.includes("podcast"),
       admin: editingUser.roles.includes("admin")
     });
+    setAllowedAccounts(Array.isArray(editingUser.allowedAccounts) ? editingUser.allowedAccounts : []);
     setIsAdminRole(editingUser.isAdmin || false);
     setError("");
+  };
+
+  const toggleAllowedAccount = (id) => {
+    setAllowedAccounts((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const resetAccountForm = () => {
+    setIsEditingAccount(false);
+    setAccId("");
+    setAccName("");
+    setAccShortName("");
+    setAccColor("indigo");
+    setAccUsername("");
+    setAccYoutube("");
+    setAccMetaAppId("");
+    setAccMetaAppSecret("");
+    setAccAccessToken("");
+    setAccIgAccountId("");
+    setAccFbPageId("");
+    setError("");
+  };
+
+  const startEditAccount = (acc) => {
+    setIsEditingAccount(true);
+    setAccId(acc.id);
+    setAccName(acc.name || "");
+    setAccShortName(acc.shortName || "");
+    setAccColor(acc.accentColor || "indigo");
+    setAccUsername(acc.defaultUsername || acc.metaStatus?.igUsername || "");
+    setAccYoutube(acc.youtubeChannel || "");
+    setAccMetaAppId(acc.metaAppId || "");
+    setAccMetaAppSecret("");
+    setAccAccessToken("");
+    setAccIgAccountId(acc.metaStatus?.igAccountId || "");
+    setAccFbPageId(acc.metaStatus?.fbPageId || "");
+    setError("");
+  };
+
+  const handleSaveAccount = async (e) => {
+    e.preventDefault();
+    if (!accId.trim() || !accName.trim()) {
+      setError("Account ID and Display Name are required.");
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setSavingAccount(true);
+
+    try {
+      const payload = {
+        id: accId.trim(),
+        name: accName.trim(),
+        shortName: accShortName.trim() || accName.trim(),
+        accentColor: accColor,
+        defaultUsername: accUsername.trim(),
+        youtubeChannel: accYoutube.trim(),
+      };
+      if (accMetaAppId.trim()) payload.metaAppId = accMetaAppId.trim();
+      if (accMetaAppSecret.trim()) payload.metaAppSecret = accMetaAppSecret.trim();
+      if (accAccessToken.trim()) {
+        payload.accessToken = accAccessToken.trim();
+        if (accIgAccountId.trim()) payload.igAccountId = accIgAccountId.trim();
+        if (accFbPageId.trim()) payload.fbPageId = accFbPageId.trim();
+      }
+
+      const res = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save brand account");
+      }
+
+      const metaNote = data.meta?.connected
+        ? ` Meta connected (@${data.meta.igUsername || "verified"}).`
+        : "";
+      setSuccess(
+        (isEditingAccount ? "Account updated successfully!" : "Brand account added successfully!") +
+          metaNote
+      );
+      resetAccountForm();
+      await Promise.all([fetchAccounts(), refreshAccounts()]);
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const handleDeleteAccount = async (deleteId) => {
+    setError("");
+    setSuccess("");
+    try {
+      const res = await fetch(`/api/admin/accounts?id=${encodeURIComponent(deleteId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete account");
+      }
+      setConfirmDeleteAccountId(null);
+      toast.success("Account Removed", `Brand account "${deleteId}" was deleted.`);
+      await Promise.all([fetchAccounts(), refreshAccounts()]);
+    } catch (err) {
+      toast.error("Delete Error", err.message || "Failed to delete account.");
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -116,6 +288,7 @@ export default function AdminPanel() {
           password,
           name,
           roles: rolesArray,
+          allowedAccounts,
           isAdmin: isAdminRole
         })
       });
@@ -170,19 +343,52 @@ export default function AdminPanel() {
         <div>
           <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
             <Users className="w-7 h-7 text-slate-300" />
-            Role & User Management
+            Admin Control Center
           </h1>
           <p className="text-xs text-slate-300 font-medium mt-1">
-            Create users, set passwords, and manage permissions for Skilizee products.
+            Manage analytics-only roles, dynamic Meta/YouTube accounts, and upcoming KRA & KPI targets.
           </p>
         </div>
         <button
-          onClick={fetchUsers}
+          onClick={() => {
+            if (activeSection === "accounts") fetchAccounts();
+            else fetchUsers();
+          }}
           className="flex items-center justify-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all border border-white/10 cursor-pointer self-start sm:self-auto"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh List</span>
+          <RefreshCw className={`w-4 h-4 ${(loading || accountsLoading) ? "animate-spin" : ""}`} />
+          <span>Refresh</span>
         </button>
+      </div>
+
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-100 p-1.5 rounded-2xl shadow-sm w-fit">
+        {[
+          { id: "users", label: "Users & Analytics Roles", icon: Users },
+          { id: "accounts", label: "Dynamic Accounts & Meta Setup", icon: Building2 },
+          { id: "kra", label: "KRA & KPI Readiness", icon: Target },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveSection(tab.id);
+                setError("");
+              }}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                isActive
+                  ? "bg-[#0F2942] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Notification Toast */}
@@ -200,6 +406,7 @@ export default function AdminPanel() {
         </div>
       )}
 
+      {activeSection === "users" && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* User Form Card */}
         <div className="bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-6 md:p-8 space-y-6 self-start">
@@ -274,7 +481,9 @@ export default function AdminPanel() {
               <div className="space-y-2">
                 {[
                   { id: "linkedin", label: "LinkedIn Growth Tool" },
-                  { id: "social_media", label: "Social Media Tool (AI Agent)" },
+                  { id: "social_media", label: "Social Media Tool (Full Studio)" },
+                  { id: "analytics_instagram", label: "Instagram Analytics Only (Audit + Metrics)" },
+                  { id: "analytics_youtube", label: "YouTube Analytics Only (Channel + Videos)" },
                   { id: "podcast", label: "AI Podcast Tool" }
                 ].map((item) => (
                   <label
@@ -305,6 +514,45 @@ export default function AdminPanel() {
                   <span className="text-xs font-black text-[#0F2942] uppercase tracking-wide">Administrator Status</span>
                 </label>
               </div>
+            </div>
+
+            {/* Brand Account Scoping */}
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Allowed Brand Accounts</label>
+                {allowedAccounts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAllowedAccounts([])}
+                    className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Allow all
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(adminAccounts.length > 0 ? adminAccounts : Object.values(contextAccounts || {})).map((acc) => {
+                  const selected = allowedAccounts.includes(acc.id);
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      disabled={editingProtected}
+                      onClick={() => toggleAllowedAccount(acc.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        selected
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {acc.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium">
+                Leave unselected to grant access to all brand accounts.
+              </p>
             </div>
 
             {/* Action Buttons */}
@@ -373,13 +621,28 @@ export default function AdminPanel() {
                                   ? "bg-sky-100 text-sky-700"
                                   : r === "social_media"
                                   ? "bg-indigo-100 text-indigo-700"
+                                  : r === "analytics_instagram"
+                                  ? "bg-rose-100 text-rose-700"
+                                  : r === "analytics_youtube"
+                                  ? "bg-red-100 text-red-700"
                                   : "bg-purple-100 text-purple-700"
                               }`}
                             >
-                              {r === "social_media" ? "Social" : r}
+                              {r === "social_media"
+                                ? "Full Social"
+                                : r === "analytics_instagram"
+                                ? "IG Analytics"
+                                : r === "analytics_youtube"
+                                ? "YT Analytics"
+                                : r}
                             </span>
                           ))}
                         </div>
+                        {Array.isArray(u.allowedAccounts) && u.allowedAccounts.length > 0 && (
+                          <div className="text-[10px] font-semibold text-slate-400 mt-1">
+                            Accounts: {u.allowedAccounts.join(", ")}
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right">
                         <div className="inline-flex items-center gap-2">
@@ -416,6 +679,338 @@ export default function AdminPanel() {
           </div>
         </div>
       </div>
+      )}
+
+      {activeSection === "accounts" && (
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Dynamic Account & Meta Setup Form */}
+        <div className="bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-6 md:p-8 space-y-5 self-start">
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="text-lg font-black text-[#0F2942] tracking-tight flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-indigo-500" />
+              {isEditingAccount ? "Edit Brand Account" : "Add Dynamic Account"}
+            </h2>
+            <p className="text-xs text-slate-400 font-semibold mt-1">
+              Add a brand account and attach Meta Graph API credentials or YouTube channel directly.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveAccount} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Account Slug ID</label>
+                <input
+                  type="text"
+                  placeholder="brand-slug"
+                  disabled={isEditingAccount}
+                  value={accId}
+                  onChange={(e) => setAccId(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold text-slate-800 outline-none disabled:opacity-60"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Display Name</label>
+                <input
+                  type="text"
+                  placeholder="Acme Academy"
+                  value={accName}
+                  onChange={(e) => setAccName(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Short Name</label>
+                <input
+                  type="text"
+                  placeholder="Acme"
+                  value={accShortName}
+                  onChange={(e) => setAccShortName(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Instagram Handle</label>
+                <input
+                  type="text"
+                  placeholder="acme.official"
+                  value={accUsername}
+                  onChange={(e) => setAccUsername(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">YouTube Channel (@handle or Channel ID)</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-rose-500">
+                  <Video className="w-3.5 h-3.5" />
+                </span>
+                <input
+                  type="text"
+                  placeholder="@Skilizee or UC..."
+                  value={accYoutube}
+                  onChange={(e) => setAccYoutube(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Theme Accent Color</label>
+              <div className="flex flex-wrap gap-2">
+                {COLOR_PRESET_OPTIONS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setAccColor(c.id)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                      accColor === c.id
+                        ? "border-[#0F2942] bg-slate-100 text-[#0F2942]"
+                        : "border-slate-100 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`} />
+                    <span>{c.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-black text-indigo-700 uppercase tracking-wider">
+                <Key className="w-3.5 h-3.5" />
+                <span>Direct Meta API Credentials (Optional)</span>
+              </div>
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder="Meta Long-Lived Access Token (EAA...)"
+                value={accAccessToken}
+                onChange={(e) => setAccAccessToken(e.target.value)}
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  placeholder="IG Business Account ID"
+                  value={accIgAccountId}
+                  onChange={(e) => setAccIgAccountId(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="FB Page ID (optional)"
+                  value={accFbPageId}
+                  onChange={(e) => setAccFbPageId(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Custom Meta App for OAuth (Optional)</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  placeholder="Meta App ID"
+                  value={accMetaAppId}
+                  onChange={(e) => setAccMetaAppId(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+                <input
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Meta App Secret"
+                  value={accMetaAppSecret}
+                  onChange={(e) => setAccMetaAppSecret(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="submit"
+                disabled={savingAccount}
+                className="flex-1 py-3 bg-[#0F2942] hover:bg-[#163a5d] disabled:opacity-60 text-white rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer"
+              >
+                {savingAccount ? "Validating & Saving..." : isEditingAccount ? "Update Brand Account" : "Save Brand Account"}
+              </button>
+              {isEditingAccount && (
+                <button
+                  type="button"
+                  onClick={resetAccountForm}
+                  className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+
+        {/* Dynamic Brand Accounts List */}
+        <div className="lg:col-span-2 bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-6 md:p-8 space-y-5">
+          <div>
+            <h2 className="text-lg font-black text-[#0F2942] tracking-tight">Connected Brand Accounts</h2>
+            <p className="text-xs text-slate-400 font-semibold mt-1">
+              Accounts added here immediately appear in the sidebar switcher and Analytics dashboards.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {adminAccounts.map((acc) => (
+              <div
+                key={acc.id}
+                className="p-4 rounded-2xl border border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-black text-slate-800">{acc.name}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-200/70 text-slate-600 text-[10px] font-bold">
+                      {acc.id}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${acc.builtin ? "bg-indigo-50 text-indigo-700" : "bg-emerald-50 text-emerald-700"}`}>
+                      {acc.builtin ? "Built-in" : "Dynamic"}
+                    </span>
+                    {acc.metaStatus?.connected ? (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        Meta Connected {acc.metaStatus.tokenHealth ? `(${acc.metaStatus.tokenHealth})` : ""}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">
+                        Meta Not Connected
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 font-medium">
+                    <span className="flex items-center gap-1">
+                      <Camera className="w-3.5 h-3.5 text-rose-500" />
+                      IG: {acc.metaStatus?.igUsername ? `@${acc.metaStatus.igUsername.replace(/^@/, "")}` : acc.defaultUsername ? `@${acc.defaultUsername}` : "—"}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Video className="w-3.5 h-3.5 text-red-500" />
+                      YT: {acc.youtubeChannel || "Not linked"}
+                    </span>
+                    {acc.metaStatus?.fbPageName && (
+                      <span className="flex items-center gap-1">
+                        <Globe className="w-3.5 h-3.5 text-blue-500" />
+                        FB: {acc.metaStatus.fbPageName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => startEditAccount(acc)}
+                    className="px-3 py-2 bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit / Connect</span>
+                  </button>
+                  {!acc.builtin && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccountId(acc.id)}
+                      className="p-2 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition-all cursor-pointer"
+                      title="Delete dynamic account"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {!accountsLoading && adminAccounts.length === 0 && (
+              <p className="text-xs font-bold text-slate-400 py-8 text-center">No accounts loaded.</p>
+            )}
+          </div>
+        </div>
+      </div>
+      )}
+
+      {activeSection === "kra" && (
+      <div className="bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-8 space-y-6">
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <Target className="w-6 h-6" />
+          </div>
+          <div>
+            <h2 className="text-xl font-black text-[#0F2942] tracking-tight">KRA & KPI Targets Framework</h2>
+            <p className="text-xs text-slate-500 font-medium mt-1 max-w-2xl">
+              Analytics-only roles (<code className="text-indigo-600 font-bold">analytics_instagram</code>, <code className="text-red-600 font-bold">analytics_youtube</code>) and per-user brand account scoping (<code className="text-slate-700 font-bold">allowedAccounts</code>) are active. User records already support <code className="text-slate-700 font-bold">kraTargets</code> so scorecard benchmarks can be attached without migrating auth.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Analytics-Only Members</p>
+            <p className="text-2xl font-black text-slate-800 mt-1">
+              {users.filter((u) => !u.isAdmin && !u.roles.includes("social_media") && (u.roles.includes("analytics_instagram") || u.roles.includes("analytics_youtube"))).length}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1">Restricted from Studio, Composer &amp; Admin routes</p>
+          </div>
+          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Meta-Connected Brands</p>
+            <p className="text-2xl font-black text-emerald-700 mt-1">
+              {adminAccounts.filter((a) => a.metaStatus?.connected).length} / {adminAccounts.length}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1">Ready for automated IG/FB KPI tracking</p>
+          </div>
+          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">YouTube Channels Linked</p>
+            <p className="text-2xl font-black text-red-600 mt-1">
+              {adminAccounts.filter((a) => Boolean(a.youtubeChannel)).length} / {adminAccounts.length}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1">Using YouTube Data API v3 channel metrics</p>
+          </div>
+        </div>
+      </div>
+      )}
+
+      {/* Delete Brand Account Confirmation Modal */}
+      {confirmDeleteAccountId && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setConfirmDeleteAccountId(null)}>
+          <div className="bg-white dark:bg-slate-900 rounded-[2rem] max-w-md w-full shadow-2xl p-6 space-y-4 border border-slate-200 dark:border-slate-800 animate-scale-in" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Delete Brand Account</h4>
+                <p className="text-xs text-slate-500 font-bold mt-0.5">{confirmDeleteAccountId}</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 font-medium leading-relaxed bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+              This removes the dynamic brand account configuration and its stored Meta credentials.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setConfirmDeleteAccountId(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteAccount(confirmDeleteAccountId)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Confirm Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Themed Delete User Confirmation Modal */}
       {confirmDeleteEmail && (

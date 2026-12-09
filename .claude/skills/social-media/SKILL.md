@@ -459,3 +459,26 @@ log); is `accountId` actually reaching `graphRequest`.
    `accountId` — this is the failure that looks like success.
 4. Check the server log for `[Calendar Agent] [ccis]`-style prefixes; a missing
    account tag usually means a dropped argument.
+
+
+---
+
+## Dynamic Brand Accounts, Analytics-Only Roles & YouTube Analytics (Added Dec 2026)
+
+### 1. Dynamic Brand Accounts (`meta_accounts` Firestore collection)
+- Brand accounts are no longer fixed only to `BUILTIN_ACCOUNTS` (`skillizee`, `educators`). Admins can create, edit, and delete dynamic brand accounts from **Admin Control Center → Dynamic Accounts & Meta Setup** (`/api/admin/accounts`), backed by Firestore collection `meta_accounts` (`src/lib/meta/account-store.js`).
+- **Rule for every API route:** Call `await resolveServerAccountId(rawId)` (which calls `ensureAccountsLoaded()` and `parseAccountId(...)`) instead of calling synchronous `parseAccountId()` directly so dynamic Firestore accounts resolve after cold starts.
+- **Direct Meta credentials:** `saveDirectMetaCredentials(accountId, { accessToken, igAccountId, fbPageId })` validates credentials against Meta Graph API v22.0 and writes directly to `meta_tokens/<accountId>`, enabling instant analytics without waiting for OAuth per brand. Custom per-account `metaAppId`/`metaAppSecret` are also supported for OAuth.
+- **Tailwind v4 literal class invariant:** All dynamic account styling MUST select one of the preset keys in `ACCOUNT_COLOR_PRESETS` (`indigo`, `emerald`, `purple`, `rose`, `amber`, `sky`) in `src/lib/accounts.js`.
+
+### 2. Analytics-Only Role Auth & Account Scoping
+- `src/lib/auth/core.js` supports four tool/analytics roles inside `TOOL_ROLES`:
+  - `social_media` (full Studio, Composer, Calendar, Analytics access)
+  - `analytics_instagram` (read-only access to Instagram/Meta analytics: `/api/meta/status`, `/api/meta/insights*`, `/api/meta/instagram/scrape`, `/api/meta/facebook/posts`)
+  - `analytics_youtube` (read-only access to `/api/youtube/analytics`)
+- Analytics-only users are blocked (`403`) at `decideApiAccess` and in the UI from Studio, R&D cycles, Composer, Approval Queue, Calendar, Meta Settings, and Admin routes.
+- **Per-user Account Scoping & KRA Readiness:** User documents in `skilizee_users` support `allowedAccounts: string[]` (enforced in JWT claims, `canAccessAccount`, `/api/accounts`, `AccountContext`, and API route `requireSession({ scope, accountId })`) and `kraTargets` for upcoming KRA/KPI benchmark tracking.
+
+### 3. YouTube Analytics Endpoint (`/api/youtube/analytics`)
+- `GET /api/youtube/analytics?accountId=<id>&channel=<handleOrId>` (gated by `scope: "youtube_analytics"` + `accountId`, cached 15m in `meta_response_cache`) uses `YOUTUBE_API_KEY` (YouTube Data API v3) to fetch measured channel subscribers, total views, video count, Shorts (`<= 60s`) vs Long averages, and engagement rate (`src/lib/youtube-analytics.js` + `src/components/YouTubeAnalytics.jsx`).
+- Note: Data API v3 provides public channel & video statistics only; private creator metrics (watch time, CTR, impressions, traffic sources, demographics) require YouTube Analytics API v2 via Google OAuth2 (`yt-analytics.readonly`).

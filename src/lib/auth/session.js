@@ -7,7 +7,15 @@
  * `requireSession()` themselves as well as being gated by the proxy.
  */
 import { NextResponse } from "next/server";
-import { signToken, verifyToken, hasToolAccess } from "./core";
+import {
+  signToken,
+  verifyToken,
+  hasToolAccess,
+  hasFullStudioAccess,
+  canAccessInstagramAnalytics,
+  canAccessYoutubeAnalytics,
+  canAccessAccount,
+} from "./core";
 
 export const SESSION_COOKIE = "skz_session";
 const SESSION_AUDIENCE = "skilizee-session";
@@ -52,7 +60,12 @@ function sessionCookieOptions(maxAge) {
 /** Attach a fresh session cookie for `user` (a public user record) to `response`. */
 export function setSessionCookie(response, user) {
   const token = signToken(
-    { sub: user.email, roles: user.roles || [], isAdmin: Boolean(user.isAdmin) },
+    {
+      sub: user.email,
+      roles: user.roles || [],
+      isAdmin: Boolean(user.isAdmin),
+      allowedAccounts: Array.isArray(user.allowedAccounts) ? user.allowedAccounts : [],
+    },
     readSecret("SESSION_SECRET"),
     { audience: SESSION_AUDIENCE, ttlSeconds: SESSION_TTL_SECONDS }
   );
@@ -83,7 +96,7 @@ export function readSession(request) {
  *
  * @returns {{ session: object } | { response: NextResponse }}
  */
-export function requireSession(request, { admin = false, anyUser = false } = {}) {
+export function requireSession(request, { admin = false, anyUser = false, scope = null, accountId = null } = {}) {
   let session;
   try {
     session = readSession(request);
@@ -98,6 +111,18 @@ export function requireSession(request, { admin = false, anyUser = false } = {})
   }
   if (!admin && !anyUser && !hasToolAccess(session)) {
     return { response: NextResponse.json({ ok: false, error: "No access to the Social Media Tool" }, { status: 403 }) };
+  }
+  if (scope === "studio" && !hasFullStudioAccess(session)) {
+    return { response: NextResponse.json({ ok: false, error: "Studio access required" }, { status: 403 }) };
+  }
+  if (scope === "instagram_analytics" && !canAccessInstagramAnalytics(session)) {
+    return { response: NextResponse.json({ ok: false, error: "Instagram Analytics access required" }, { status: 403 }) };
+  }
+  if (scope === "youtube_analytics" && !canAccessYoutubeAnalytics(session)) {
+    return { response: NextResponse.json({ ok: false, error: "YouTube Analytics access required" }, { status: 403 }) };
+  }
+  if (accountId && !canAccessAccount(session, accountId)) {
+    return { response: NextResponse.json({ ok: false, error: `No access to account '${accountId}'` }, { status: 403 }) };
   }
   return { session };
 }

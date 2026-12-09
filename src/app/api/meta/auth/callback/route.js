@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { completeOAuthFlow } from "@/lib/meta/meta-auth";
 import { parseOAuthState, parseOAuthNonce, OAUTH_NONCE_COOKIE } from "@/lib/meta/meta-config";
 import { safeEqual } from "@/lib/auth/core";
+import { ensureAccountsLoaded } from "@/lib/meta/account-store";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export async function GET(req) {
   const errorDescription = searchParams.get("error_description");
   const errorReason = searchParams.get("error_reason");
   const state = searchParams.get("state");
+  await ensureAccountsLoaded();
   const accountId = parseOAuthState(state);
 
   // Determine the dashboard URL to redirect back to

@@ -9,6 +9,7 @@
 
 import { assertAccountId, getAccountById, parseAccountId } from "../accounts";
 import { parseUsageHeaders, usageBlockMs } from "./publish-rules";
+import { getDynamicAccountSecretRecord } from "./account-store";
 
 const GRAPH_API_BASE = "https://graph.facebook.com";
 const DEFAULT_GRAPH_VERSION = "v22.0";
@@ -54,18 +55,22 @@ export function getMetaConfig(accountId) {
   assertAccountId(accountId, "getMetaConfig");
   const account = getAccountById(accountId);
   const prefix = account.metaEnvPrefix;
+  const dyn = getDynamicAccountSecretRecord(accountId);
 
-  const appId = process.env[`${prefix}_APP_ID`] || "";
-  const appSecret = process.env[`${prefix}_APP_SECRET`] || "";
-  const redirectUri = process.env[`${prefix}_REDIRECT_URI`] || "";
-  const accessToken = process.env[`${prefix}_ACCESS_TOKEN`] || "";
-  const igAccountId = process.env[`${prefix}_IG_ACCOUNT_ID`] || "";
-  const fbPageId = process.env[`${prefix}_FB_PAGE_ID`] || "";
-  const graphVersion = process.env[`${prefix}_GRAPH_VERSION`] || DEFAULT_GRAPH_VERSION;
+  const appId = (prefix ? process.env[`${prefix}_APP_ID`] : "") || dyn?.metaAppId || process.env.META_APP_ID || "";
+  const appSecret = (prefix ? process.env[`${prefix}_APP_SECRET`] : "") || dyn?.metaAppSecret || process.env.META_APP_SECRET || "";
+  const defaultRedirect = process.env.NEXT_PUBLIC_APP_URL
+    ? `${process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/api/meta/auth/callback`
+    : "";
+  const redirectUri = (prefix ? process.env[`${prefix}_REDIRECT_URI`] : "") || process.env.META_REDIRECT_URI || defaultRedirect;
+  const accessToken = prefix ? process.env[`${prefix}_ACCESS_TOKEN`] || "" : "";
+  const igAccountId = prefix ? process.env[`${prefix}_IG_ACCOUNT_ID`] || "" : "";
+  const fbPageId = prefix ? process.env[`${prefix}_FB_PAGE_ID`] || "" : "";
+  const graphVersion = (prefix ? process.env[`${prefix}_GRAPH_VERSION`] : "") || process.env.META_GRAPH_VERSION || DEFAULT_GRAPH_VERSION;
 
   const missing = [];
-  if (!appId) missing.push(`${prefix}_APP_ID`);
-  if (!appSecret) missing.push(`${prefix}_APP_SECRET`);
+  if (!appId) missing.push(prefix ? `${prefix}_APP_ID` : "META_APP_ID");
+  if (!appSecret) missing.push(prefix ? `${prefix}_APP_SECRET` : "META_APP_SECRET");
 
   return {
     ready: missing.length === 0,
@@ -141,7 +146,7 @@ export function parseOAuthNonce(state) {
 export function getOAuthLoginUrl(nonce, accountId) {
   const acct = assertAccountId(accountId, "getOAuthLoginUrl");
   const { config } = getMetaConfig(acct);
-  const prefix = getAccountById(acct).metaEnvPrefix;
+  const prefix = getAccountById(acct).metaEnvPrefix || "META";
 
   if (!config.appId || !config.redirectUri) {
     throw new Error(

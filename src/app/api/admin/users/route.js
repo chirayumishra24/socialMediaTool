@@ -43,7 +43,7 @@ export async function POST(req) {
     if (auth.response) return auth.response;
 
     const body = await req.json().catch(() => ({}));
-    const { email, password, name, roles, isAdmin: makeAdmin } = body;
+    const { email, password, name, roles, isAdmin: makeAdmin, allowedAccounts, kraTargets } = body;
 
     if (!email || typeof email !== "string" || !roles) {
       return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
@@ -67,6 +67,14 @@ export async function POST(req) {
       roles: Array.isArray(roles) ? roles : [roles],
       isAdmin: !!makeAdmin,
     };
+    if (allowedAccounts !== undefined) {
+      update.allowedAccounts = Array.isArray(allowedAccounts)
+        ? allowedAccounts.map((a) => String(a).trim()).filter(Boolean)
+        : [];
+    }
+    if (kraTargets !== undefined) {
+      update.kraTargets = kraTargets && typeof kraTargets === "object" ? kraTargets : null;
+    }
     if (password) update.password = password;
 
     const saved = await saveUser(update);

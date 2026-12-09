@@ -1,6 +1,13 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect } from "react";
+import {
+  hasToolAccess,
+  hasFullStudioAccess,
+  canAccessInstagramAnalytics,
+  canAccessYoutubeAnalytics,
+  canAccessAccount,
+} from "./auth/roles";
 
 const AuthContext = createContext(null);
 
@@ -88,10 +95,26 @@ export function AuthProvider({ children }) {
     window.location.href = "/?login=true";
   };
 
-  const hasAccess = user ? ((user.roles || []).includes("social_media") || user.isAdmin) : false;
+  const hasAccess = hasToolAccess(user);
+  const hasFullStudio = hasFullStudioAccess(user);
+  const canInstagramAnalytics = canAccessInstagramAnalytics(user);
+  const canYoutubeAnalytics = canAccessYoutubeAnalytics(user);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, hasAccess, refreshUser: loadCurrentUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        logout,
+        loading,
+        hasAccess,
+        hasFullStudio,
+        canInstagramAnalytics,
+        canYoutubeAnalytics,
+        canAccessAccount: (accountId) => canAccessAccount(user, accountId),
+        refreshUser: loadCurrentUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

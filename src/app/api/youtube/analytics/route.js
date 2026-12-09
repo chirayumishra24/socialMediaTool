@@ -1,0 +1,77 @@
+import { NextResponse } from "next/server";
+import { requireSession } from "@/lib/auth/session";
+import { getAccountById } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
+import { fetchYouTubeChannelAnalytics } from "@/lib/youtube-analytics";
+import {
+  getCachedMetaResponse,
+  setCachedMetaResponse,
+  DEEP_CACHE_TTL_MS,
+} from "@/lib/meta/response-cache";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/youtube/analytics?accountId=...&channel=...
+ * Returns measured YouTube Data API v3 channel + video analytics.
+ */
+export async function GET(req) {
+  const { searchParams } = new URL(req.url);
+  const rawAccountId = searchParams.get("accountId");
+  const accountId = await resolveServerAccountId(rawAccountId);
+  if (!accountId) {
+    return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+  }
+
+  const auth = requireSession(req, { scope: "youtube_analytics", accountId });
+  if (auth.response) return auth.response;
+
+  const overrideChannel = String(searchParams.get("channel") || "").trim();
+  const account = getAccountById(accountId);
+  const targetChannel = overrideChannel || account.youtubeChannel || "";
+
+  if (!targetChannel) {
+    return NextResponse.json({
+      ok: true,
+      configured: false,
+      accountId,
+      message: `No YouTube channel configured for ${account.name}. Enter a channel @handle or configure one in Admin Panel → Accounts.`,
+    });
+  }
+
+  const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
+  const cacheKey = `yt_${targetChannel.toLowerCase()}`;
+
+  try {
+    if (!forceRefresh) {
+      const cached = await getCachedMetaResponse(accountId, cacheKey, { ttlMs: DEEP_CACHE_TTL_MS });
+      if (cached?.data) {
+        return NextResponse.json({
+          ok: true,
+          configured: true,
+          accountId,
+          ...cached.data,
+          cached: true,
+          fetchedAt: cached.fetchedAt,
+        });
+      }
+    }
+
+    const analytics = await fetchYouTubeChannelAnalytics(targetChannel);
+    await setCachedMetaResponse(accountId, cacheKey, analytics);
+
+    return NextResponse.json({
+      ok: true,
+      configured: true,
+      accountId,
+      ...analytics,
+      cached: false,
+    });
+  } catch (error) {
+    console.error("[YouTube Analytics API] Error:", error.message);
+    return NextResponse.json(
+      { ok: false, error: error.message || "Failed to fetch YouTube analytics" },
+      { status: 500 }
+    );
+  }
+}

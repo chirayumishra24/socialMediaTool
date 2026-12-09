@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getInstagramSyncStatus, syncInstagramPost } from "@/lib/meta/instagram";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export async function POST(req) {
   let accountId = null;
   try {
     const { publishedUrl = "", postId = "", accountId: rawAccountId } = await req.json().catch(() => ({}));
-    accountId = parseAccountId(rawAccountId);
+    accountId = await resolveServerAccountId(rawAccountId);
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }

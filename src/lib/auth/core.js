@@ -175,10 +175,32 @@ export function isPublicApiRequest({ pathname, method, searchParams }) {
   return false;
 }
 
-/** Social Media Tool access: the `social_media` role or an admin. */
-export function hasToolAccess(claims) {
-  return Boolean(claims && (claims.isAdmin || (Array.isArray(claims.roles) && claims.roles.includes("social_media"))));
-}
+import {
+  TOOL_ROLES,
+  hasToolAccess,
+  hasFullStudioAccess,
+  canAccessInstagramAnalytics,
+  canAccessYoutubeAnalytics,
+  canAccessAccount,
+} from "./roles.js";
+
+export {
+  TOOL_ROLES,
+  hasToolAccess,
+  hasFullStudioAccess,
+  canAccessInstagramAnalytics,
+  canAccessYoutubeAnalytics,
+  canAccessAccount,
+};
+
+const INSTAGRAM_ANALYTICS_API_PATHS = [
+  "/api/meta/status",
+  "/api/meta/insights",
+  "/api/meta/insights/overview",
+  "/api/meta/insights/deep",
+  "/api/meta/instagram/scrape",
+  "/api/meta/facebook/posts",
+];
 
 /**
  * Decide a non-public /api request given verified session claims (or null).
@@ -186,12 +208,31 @@ export function hasToolAccess(claims) {
  */
 export function decideApiAccess({ pathname, session }) {
   if (!session) return { allow: false, status: 401, error: "Not signed in" };
-  // Any signed-in user: who-am-I and SSO hand-off to the sibling tools.
-  if (pathname.startsWith("/api/auth/")) return { allow: true };
+  // Any signed-in user: who-am-I, account list, and SSO hand-off to sibling tools.
+  if (pathname.startsWith("/api/auth/") || pathname === "/api/accounts") return { allow: true };
   if (pathname.startsWith("/api/admin/")) {
     return session.isAdmin ? { allow: true } : { allow: false, status: 403, error: "Admin access required" };
   }
-  return hasToolAccess(session)
-    ? { allow: true }
-    : { allow: false, status: 403, error: "No access to the Social Media Tool" };
+  if (!hasToolAccess(session)) {
+    return { allow: false, status: 403, error: "No access to the Social Media Tool" };
+  }
+  if (hasFullStudioAccess(session)) return { allow: true };
+
+  // Analytics-only role restrictions
+  if (pathname.startsWith("/api/youtube/analytics")) {
+    return canAccessYoutubeAnalytics(session)
+      ? { allow: true }
+      : { allow: false, status: 403, error: "YouTube Analytics access required" };
+  }
+  if (INSTAGRAM_ANALYTICS_API_PATHS.includes(pathname)) {
+    return canAccessInstagramAnalytics(session)
+      ? { allow: true }
+      : { allow: false, status: 403, error: "Instagram Analytics access required" };
+  }
+
+  return {
+    allow: false,
+    status: 403,
+    error: "Analytics-only account cannot access studio or publishing endpoints",
+  };
 }

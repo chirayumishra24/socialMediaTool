@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getConnectionStatus } from "@/lib/meta/meta-auth";
 import { getMetaConfig } from "@/lib/meta/meta-config";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
+import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -11,10 +12,12 @@ export const dynamic = "force-dynamic";
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
+    const auth = requireSession(req, { scope: "instagram_analytics", accountId });
+    if (auth.response) return auth.response;
     const status = await getConnectionStatus(accountId);
     const { ready } = getMetaConfig(accountId);
 

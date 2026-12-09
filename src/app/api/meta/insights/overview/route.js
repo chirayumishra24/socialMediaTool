@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
+import { requireSession } from "@/lib/auth/session";
 import { fetchDashboardOverview } from "@/lib/meta/deep-insights";
 import {
   getCachedMetaResponse,
@@ -21,10 +22,12 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
+    const auth = requireSession(request, { scope: "instagram_analytics", accountId });
+    if (auth.response) return auth.response;
 
     const cacheKey = "overview";
     if (!forceRefresh) {

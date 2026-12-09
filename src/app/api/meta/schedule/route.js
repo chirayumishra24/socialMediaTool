@@ -6,7 +6,7 @@ import {
   checkAndPublishPending,
 } from "@/lib/meta/scheduler";
 import { validatePublishPayload } from "@/lib/meta/publisher";
-import { parseAccountId } from "@/lib/accounts";
+import { ensureAccountsLoaded, resolveServerAccountId } from "@/lib/meta/account-store";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +19,10 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const runCheck = searchParams.get("check") === "true";
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
 
     if (runCheck) {
+      await ensureAccountsLoaded();
       // This publishes to live accounts, so it is gated the same way as the
       // cron route. The scheduled sweep proper lives at /api/cron/publish-due.
       const secret = process.env.CRON_SECRET;
@@ -78,7 +79,7 @@ export async function POST(req) {
 
   try {
     const { caption, platforms, mediaUrl, mediaUrls, mediaType, scheduledAt, accountId } = await req.json().catch(() => ({}));
-    const acctId = parseAccountId(accountId);
+    const acctId = await resolveServerAccountId(accountId);
     if (!acctId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
@@ -138,7 +139,7 @@ export async function DELETE(req) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id") || "";
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }

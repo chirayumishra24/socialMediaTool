@@ -3,7 +3,8 @@ import { fetchInstagramProfileFromMeta, getInstagramSyncStatus } from "@/lib/met
 import { buildManualProfile } from "@/lib/crawlers/profile-scraper";
 import fs from "fs";
 import path from "path";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
+import { requireSession } from "@/lib/auth/session";
 import {
   getCachedMetaResponse,
   setCachedMetaResponse,
@@ -45,7 +46,7 @@ export async function POST(req) {
     writeDebugLog("Received POST request", body);
 
     const { username, manual, accountId: rawAccountId, forceRefresh = false } = body;
-    const accountId = parseAccountId(rawAccountId);
+    const accountId = await resolveServerAccountId(rawAccountId);
 
     // Manual / Chrome-extension stats. This is the recovery path when the Meta
     // lookup cannot resolve the profile — without it the analyzer has no way to
@@ -71,6 +72,8 @@ export async function POST(req) {
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400, headers: corsHeaders });
     }
+    const auth = requireSession(req, { scope: "instagram_analytics", accountId });
+    if (auth.response) return auth.response;
 
     writeDebugLog(`Dashboard requested username: "${username}"`);
 

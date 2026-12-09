@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getOAuthLoginUrl, OAUTH_NONCE_COOKIE } from "@/lib/meta/meta-config";
-import { completeOAuthFlow, deleteTokenData, getConnectionStatus } from "@/lib/meta/meta-auth";
-import { parseAccountId } from "@/lib/accounts";
+import { completeOAuthFlow, deleteTokenData } from "@/lib/meta/meta-auth";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { requireSession } from "@/lib/auth/session";
 import crypto from "node:crypto";
 
@@ -20,7 +20,7 @@ export async function GET(req) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
@@ -54,7 +54,7 @@ export async function POST(req) {
 
   try {
     const { code, accountId } = await req.json().catch(() => ({}));
-    const acctId = parseAccountId(accountId);
+    const acctId = await resolveServerAccountId(accountId);
     if (!acctId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
@@ -95,7 +95,7 @@ export async function DELETE(req) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const accountId = parseAccountId(searchParams.get("accountId"));
+    const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }

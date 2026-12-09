@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { uploadPublicMedia, createDirectUpload, finalizeDirectUpload } from "@/lib/meta/media-upload";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function POST(req) {
     // Storage, then asks us to finalize it.
     if ((req.headers.get("content-type") || "").includes("application/json")) {
       const body = await req.json().catch(() => ({}));
-      const accountId = parseAccountId(body.accountId);
+      const accountId = await resolveServerAccountId(body.accountId);
       if (!accountId) {
         return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
       }
@@ -57,7 +57,7 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, error: "No file provided" }, { status: 400 });
     }
 
-    const accountId = parseAccountId(form.get("accountId"));
+    const accountId = await resolveServerAccountId(form.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }

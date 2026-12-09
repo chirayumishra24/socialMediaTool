@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkAndPublishPending } from "@/lib/meta/scheduler";
+import { ensureAccountsLoaded } from "@/lib/meta/account-store";
 
 export const dynamic = "force-dynamic";
 // Publishing to Instagram polls container status, so a batch needs headroom.
@@ -46,6 +47,7 @@ export async function GET(req) {
   }
 
   try {
+    await ensureAccountsLoaded();
     const sweep = await checkAndPublishPending();
     const count = (status) => sweep.executed.filter((e) => e.status === status).length;
     const summary = {

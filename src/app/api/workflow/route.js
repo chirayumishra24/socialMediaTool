@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseAccountId } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { requireSession } from "@/lib/auth/session";
 import { listWorkflow, upsertWorkflowItems } from "@/lib/workflow-store";
 import { isValidKind } from "@/lib/workflow-merge";
@@ -22,7 +22,7 @@ export async function GET(req) {
   const auth = requireSession(req);
   if (auth.response) return auth.response;
 
-  const accountId = parseAccountId(new URL(req.url).searchParams.get("accountId"));
+  const accountId = await resolveServerAccountId(new URL(req.url).searchParams.get("accountId"));
   if (!accountId) {
     return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
   }
@@ -46,7 +46,7 @@ export async function POST(req) {
   if (auth.response) return auth.response;
 
   const body = await req.json().catch(() => ({}));
-  const accountId = parseAccountId(body.accountId);
+  const accountId = await resolveServerAccountId(body.accountId);
   if (!accountId) {
     return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
   }

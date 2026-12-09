@@ -109,6 +109,7 @@ import ContentCalendar from "@/components/ContentCalendar";
 import ApprovalBoard from "@/components/ApprovalBoard";
 import DiscoverHub from "@/components/DiscoverHub";
 import Analytics from "@/components/Analytics";
+import YouTubeAnalytics from "@/components/YouTubeAnalytics";
 import AdminPanel from "@/components/AdminPanel";
 import InstagramAnalyzer from "@/components/InstagramAnalyzer";
 import MetaDashboard from "@/components/MetaDashboard";
@@ -122,7 +123,6 @@ import CommandPalette from "@/components/CommandPalette";
 import SyncStatus from "@/components/SyncStatus";
 import { AuthProvider, useAuth } from "@/lib/AuthContext";
 import { AccountProvider, useAccount } from "@/lib/AccountContext";
-import { ACCOUNT_IDS, ACCOUNTS } from "@/lib/accounts";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
 import { openSiblingApp } from "@/lib/sso-client";
 import { useEscapeKey } from "@/lib/useEscapeKey";
@@ -136,6 +136,7 @@ const TAB_BREADCRUMBS = {
   approval: { group: "Studio", page: "Approval Queue", desc: "Review, edit, and approve AI-generated content before publishing" },
   calendar: { group: "Schedule", page: "Content Calendar", desc: "Visual timeline, best-time-to-post indicators & scheduling grid" },
   "instagram-analyzer": { group: "Analytics", page: "Instagram Profile Audit", desc: "Analyze profile engagement, top formats, and hashtag intelligence" },
+  "youtube-analytics": { group: "Analytics", page: "YouTube Analytics", desc: "Channel subscribers, Shorts vs Long performance & video engagement" },
   "campaign-hub": { group: "Analytics", page: "Campaign & Audience Hub", desc: "Review multi-channel campaigns, student outreach, and export data" },
   analytics: { group: "Analytics", page: "Channel Analytics", desc: "Executive pipeline velocity and deep engagement metrics" },
   settings: { group: "System", page: "Meta Channel Setup", desc: "Configure connected accounts, API credentials & preferences" },
@@ -143,8 +144,9 @@ const TAB_BREADCRUMBS = {
 };
 
 function AppContent({ defaultTab = "dashboard" }) {
-  const { user, loading, hasAccess, logout } = useAuth();
-  const { activeAccount, switchAccount } = useAccount();
+  const { user, loading, hasAccess, hasFullStudio, canInstagramAnalytics, canYoutubeAnalytics, logout } = useAuth();
+  const { activeAccount, accounts, switchAccount } = useAccount();
+  const accountList = useMemo(() => Object.values(accounts || {}), [accounts]);
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [researchContext, setResearchContext] = useState(null);
   const [showLogin, setShowLogin] = useState(false);
@@ -186,6 +188,67 @@ function AppContent({ defaultTab = "dashboard" }) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  const allowedTabs = useMemo(() => {
+    const tabs = new Set();
+    if (hasFullStudio) {
+      [
+        "dashboard",
+        "discover",
+        "studio",
+        "research",
+        "composer",
+        "approval",
+        "calendar",
+        "instagram-analyzer",
+        "youtube-analytics",
+        "campaign-hub",
+        "analytics",
+        "settings",
+      ].forEach((t) => tabs.add(t));
+    } else {
+      if (canInstagramAnalytics) {
+        tabs.add("instagram-analyzer");
+        tabs.add("analytics");
+      }
+      if (canYoutubeAnalytics) {
+        tabs.add("youtube-analytics");
+      }
+    }
+    if (user?.isAdmin) tabs.add("admin");
+    return tabs;
+  }, [hasFullStudio, canInstagramAnalytics, canYoutubeAnalytics, user?.isAdmin]);
+
+  const analyticsNavItems = useMemo(() => {
+    const items = [];
+    if (canInstagramAnalytics) {
+      items.push({ id: "instagram-analyzer", label: "✨ IG Profile Audit" });
+    }
+    if (canYoutubeAnalytics) {
+      items.push({ id: "youtube-analytics", label: "▶️ YouTube Analytics" });
+    }
+    if (hasFullStudio) {
+      items.push({ id: "campaign-hub", label: "📑 Campaign Export Hub" });
+    }
+    if (canInstagramAnalytics) {
+      items.push({ id: "analytics", label: "📊 Channel Analytics" });
+    }
+    return items;
+  }, [canInstagramAnalytics, canYoutubeAnalytics, hasFullStudio]);
+
+  const firstAllowedTab = useMemo(() => {
+    if (allowedTabs.has("dashboard")) return "dashboard";
+    if (allowedTabs.has("instagram-analyzer")) return "instagram-analyzer";
+    if (allowedTabs.has("youtube-analytics")) return "youtube-analytics";
+    return Array.from(allowedTabs)[0] || "dashboard";
+  }, [allowedTabs]);
+
+  useEffect(() => {
+    if (!user || !hasAccess || allowedTabs.size === 0) return;
+    if (!allowedTabs.has(activeTab)) {
+      setActiveTab(firstAllowedTab);
+    }
+  }, [user, hasAccess, allowedTabs, activeTab, firstAllowedTab]);
 
   const toggleDarkMode = () => {
     setIsDarkMode((prev) => {
@@ -260,6 +323,7 @@ function AppContent({ defaultTab = "dashboard" }) {
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
         onSelectTab={(tabId) => {
+          if (!allowedTabs.has(tabId)) return;
           if (tabId === "composer") {
             setComposerInitialContent("");
             setScheduledPrefillDate("");
@@ -328,81 +392,85 @@ function AppContent({ defaultTab = "dashboard" }) {
 
             {/* Mobile Nav Links */}
             <nav className="flex flex-col gap-2">
-              <SidebarGroupNav
-                icon={Home}
-                label="Home"
-                active={["dashboard", "discover"].includes(activeTab)}
-                activeTab={activeTab}
-                onSelectTab={(id) => {
-                  setActiveTab(id);
-                  setIsMobileMenuOpen(false);
-                }}
-                items={[
-                  { id: "dashboard", label: "📊 Executive Dashboard" },
-                  { id: "discover", label: "📈 News & Signals" },
-                ]}
-              />
-              <SidebarGroupNav
-                icon={Video}
-                label="Studio"
-                active={["studio", "research", "composer", "approval"].includes(activeTab)}
-                activeTab={activeTab}
-                onSelectTab={(id) => {
-                  if (id === "composer") {
-                    setComposerInitialContent("");
-                    setScheduledPrefillDate("");
-                    setSelectedPostToEdit(null);
-                  }
-                  setActiveTab(id);
-                  setIsMobileMenuOpen(false);
-                }}
-                items={[
-                  { id: "studio", label: "🎬 Content Studio" },
-                  { id: "research", label: "🧪 R&D Lab Cycles" },
-                  { id: "composer", label: "✍️ Post Composer" },
-                  { id: "approval", label: "✅ Approval Queue" },
-                ]}
-              />
-              <SidebarGroupNav
-                icon={Calendar}
-                label="Schedule"
-                active={activeTab === "calendar"}
-                activeTab={activeTab}
-                onSelectTab={(id) => {
-                  setActiveTab(id);
-                  setIsMobileMenuOpen(false);
-                }}
-                items={[{ id: "calendar", label: "🗓️ Content Calendar" }]}
-              />
-              <SidebarGroupNav
-                icon={BarChart3}
-                label="Analytics"
-                active={["instagram-analyzer", "campaign-hub", "analytics"].includes(activeTab)}
-                activeTab={activeTab}
-                onSelectTab={(id) => {
-                  setActiveTab(id);
-                  setIsMobileMenuOpen(false);
-                }}
-                items={[
-                  { id: "instagram-analyzer", label: "✨ IG Profile Audit" },
-                  { id: "campaign-hub", label: "📑 Campaign Export Hub" },
-                  { id: "analytics", label: "📊 Channel Analytics" },
-                ]}
-              />
-              <SidebarGroupNav
-                icon={Sliders}
-                label="Settings"
-                active={["settings", "admin"].includes(activeTab)}
-                activeTab={activeTab}
-                onSelectTab={(id) => {
-                  setActiveTab(id);
-                  setIsMobileMenuOpen(false);
-                }}
-                items={[
-                  { id: "settings", label: "🎛️ Meta Channels" },
-                  ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
-                ]}
-              />
+              {hasFullStudio && (
+                <>
+                  <SidebarGroupNav
+                    icon={Home}
+                    label="Home"
+                    active={["dashboard", "discover"].includes(activeTab)}
+                    activeTab={activeTab}
+                    onSelectTab={(id) => {
+                      setActiveTab(id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    items={[
+                      { id: "dashboard", label: "📊 Executive Dashboard" },
+                      { id: "discover", label: "📈 News & Signals" },
+                    ]}
+                  />
+                  <SidebarGroupNav
+                    icon={Video}
+                    label="Studio"
+                    active={["studio", "research", "composer", "approval"].includes(activeTab)}
+                    activeTab={activeTab}
+                    onSelectTab={(id) => {
+                      if (id === "composer") {
+                        setComposerInitialContent("");
+                        setScheduledPrefillDate("");
+                        setSelectedPostToEdit(null);
+                      }
+                      setActiveTab(id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    items={[
+                      { id: "studio", label: "🎬 Content Studio" },
+                      { id: "research", label: "🧪 R&D Lab Cycles" },
+                      { id: "composer", label: "✍️ Post Composer" },
+                      { id: "approval", label: "✅ Approval Queue" },
+                    ]}
+                  />
+                  <SidebarGroupNav
+                    icon={Calendar}
+                    label="Schedule"
+                    active={activeTab === "calendar"}
+                    activeTab={activeTab}
+                    onSelectTab={(id) => {
+                      setActiveTab(id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    items={[{ id: "calendar", label: "🗓️ Content Calendar" }]}
+                  />
+                </>
+              )}
+              {analyticsNavItems.length > 0 && (
+                <SidebarGroupNav
+                  icon={BarChart3}
+                  label="Analytics"
+                  active={["instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
+                  activeTab={activeTab}
+                  onSelectTab={(id) => {
+                    setActiveTab(id);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  items={analyticsNavItems}
+                />
+              )}
+              {(hasFullStudio || user.isAdmin) && (
+                <SidebarGroupNav
+                  icon={Sliders}
+                  label="Settings"
+                  active={["settings", "admin"].includes(activeTab)}
+                  activeTab={activeTab}
+                  onSelectTab={(id) => {
+                    setActiveTab(id);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  items={[
+                    ...(hasFullStudio ? [{ id: "settings", label: "🎛️ Meta Channels" }] : []),
+                    ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
+                  ]}
+                />
+              )}
             </nav>
 
             {/* Mobile User Profile & Theme Toggle */}
@@ -450,8 +518,8 @@ function AppContent({ defaultTab = "dashboard" }) {
           <div className={`flex items-center ${isSidebarCollapsed ? "flex-col gap-2.5 pb-2" : "justify-between pb-2"} w-full border-b border-slate-100 dark:border-slate-800/80`}>
             <div className={`flex items-center ${isSidebarCollapsed ? "justify-center" : "gap-3"}`}>
               <button
-                onClick={() => setActiveTab("dashboard")}
-                title="Go to Executive Dashboard"
+                onClick={() => setActiveTab(firstAllowedTab)}
+                title={hasFullStudio ? "Go to Executive Dashboard" : "Go to Overview"}
                 className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${activeAccount.gradientFrom} ${activeAccount.gradientVia} ${activeAccount.gradientTo} p-[2px] shadow-md ${activeAccount.ui.logoGlow} flex items-center justify-center transition-transform hover:scale-105 shrink-0 cursor-pointer`}
               >
                 <div className="w-full h-full bg-white dark:bg-slate-900 rounded-[0.9rem] flex items-center justify-center">
@@ -499,15 +567,14 @@ function AppContent({ defaultTab = "dashboard" }) {
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isAccountSwitcherOpen ? "rotate-180" : ""}`} />
               </button>
               {isAccountSwitcherOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden animate-fade-in">
-                  {ACCOUNT_IDS.map((accId) => {
-                    const acc = ACCOUNTS[accId];
-                    const isActive = accId === activeAccount.id;
+                <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden animate-fade-in max-h-72 overflow-y-auto">
+                  {accountList.map((acc) => {
+                    const isActive = acc.id === activeAccount.id;
                     return (
                       <button
-                        key={accId}
+                        key={acc.id}
                         onClick={() => {
-                          switchAccount(accId);
+                          switchAccount(acc.id);
                           setIsAccountSwitcherOpen(false);
                         }}
                         className={`w-full px-3 py-2.5 flex items-center gap-3 text-xs font-bold transition-all cursor-pointer ${
@@ -534,10 +601,10 @@ function AppContent({ defaultTab = "dashboard" }) {
             <div className="relative group flex justify-center w-full">
               <button
                 onClick={() => {
-                  // Cycle through accounts
-                  const currentIdx = ACCOUNT_IDS.indexOf(activeAccount.id);
-                  const nextIdx = (currentIdx + 1) % ACCOUNT_IDS.length;
-                  switchAccount(ACCOUNT_IDS[nextIdx]);
+                  if (accountList.length <= 1) return;
+                  const currentIdx = accountList.findIndex((a) => a.id === activeAccount.id);
+                  const nextIdx = (currentIdx + 1) % accountList.length;
+                  switchAccount(accountList[nextIdx].id);
                 }}
                 title={`Switch account (current: ${activeAccount.name})`}
                 className={`w-10 h-10 rounded-xl ${activeAccount.ui.collapsedButton} flex items-center justify-center transition-all cursor-pointer shadow-sm`}
@@ -581,73 +648,77 @@ function AppContent({ defaultTab = "dashboard" }) {
 
           {/* Navigation Links */}
           <nav className={`flex flex-col ${isSidebarCollapsed ? "items-center gap-2" : "items-stretch gap-1.5"} w-full flex-1 overflow-y-auto custom-scroll pr-0.5 pt-1`}>
-            <SidebarGroupNav
-              icon={Home}
-              label="Home"
-              collapsed={isSidebarCollapsed}
-              active={["dashboard", "discover"].includes(activeTab)}
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              items={[
-                { id: "dashboard", label: "📊 Executive Dashboard" },
-                { id: "discover", label: "📈 News & Signals" },
-              ]}
-            />
-            <SidebarGroupNav
-              icon={Video}
-              label="Studio"
-              collapsed={isSidebarCollapsed}
-              active={["studio", "research", "composer", "approval"].includes(activeTab)}
-              activeTab={activeTab}
-              onSelectTab={(id) => {
-                if (id === "composer") {
-                  setComposerInitialContent("");
-                  setScheduledPrefillDate("");
-                  setSelectedPostToEdit(null);
-                }
-                setActiveTab(id);
-              }}
-              items={[
-                { id: "studio", label: "🎬 Content Studio" },
-                { id: "research", label: "🧪 R&D Lab Cycles" },
-                { id: "composer", label: "✍️ Post Composer" },
-                { id: "approval", label: "✅ Approval Queue" },
-              ]}
-            />
-            <SidebarGroupNav
-              icon={Calendar}
-              label="Schedule"
-              collapsed={isSidebarCollapsed}
-              active={activeTab === "calendar"}
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              items={[{ id: "calendar", label: "🗓️ Content Calendar" }]}
-            />
-            <SidebarGroupNav
-              icon={BarChart3}
-              label="Analytics"
-              collapsed={isSidebarCollapsed}
-              active={["instagram-analyzer", "campaign-hub", "analytics"].includes(activeTab)}
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              items={[
-                { id: "instagram-analyzer", label: "✨ IG Profile Audit" },
-                { id: "campaign-hub", label: "📑 Campaign Export Hub" },
-                { id: "analytics", label: "📊 Channel Analytics" },
-              ]}
-            />
-            <SidebarGroupNav
-              icon={Sliders}
-              label="Settings"
-              collapsed={isSidebarCollapsed}
-              active={["settings", "admin"].includes(activeTab)}
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              items={[
-                { id: "settings", label: "🎛️ Meta Channels" },
-                ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
-              ]}
-            />
+            {hasFullStudio && (
+              <>
+                <SidebarGroupNav
+                  icon={Home}
+                  label="Home"
+                  collapsed={isSidebarCollapsed}
+                  active={["dashboard", "discover"].includes(activeTab)}
+                  activeTab={activeTab}
+                  onSelectTab={setActiveTab}
+                  items={[
+                    { id: "dashboard", label: "📊 Executive Dashboard" },
+                    { id: "discover", label: "📈 News & Signals" },
+                  ]}
+                />
+                <SidebarGroupNav
+                  icon={Video}
+                  label="Studio"
+                  collapsed={isSidebarCollapsed}
+                  active={["studio", "research", "composer", "approval"].includes(activeTab)}
+                  activeTab={activeTab}
+                  onSelectTab={(id) => {
+                    if (id === "composer") {
+                      setComposerInitialContent("");
+                      setScheduledPrefillDate("");
+                      setSelectedPostToEdit(null);
+                    }
+                    setActiveTab(id);
+                  }}
+                  items={[
+                    { id: "studio", label: "🎬 Content Studio" },
+                    { id: "research", label: "🧪 R&D Lab Cycles" },
+                    { id: "composer", label: "✍️ Post Composer" },
+                    { id: "approval", label: "✅ Approval Queue" },
+                  ]}
+                />
+                <SidebarGroupNav
+                  icon={Calendar}
+                  label="Schedule"
+                  collapsed={isSidebarCollapsed}
+                  active={activeTab === "calendar"}
+                  activeTab={activeTab}
+                  onSelectTab={setActiveTab}
+                  items={[{ id: "calendar", label: "🗓️ Content Calendar" }]}
+                />
+              </>
+            )}
+            {analyticsNavItems.length > 0 && (
+              <SidebarGroupNav
+                icon={BarChart3}
+                label="Analytics"
+                collapsed={isSidebarCollapsed}
+                active={["instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                items={analyticsNavItems}
+              />
+            )}
+            {(hasFullStudio || user.isAdmin) && (
+              <SidebarGroupNav
+                icon={Sliders}
+                label="Settings"
+                collapsed={isSidebarCollapsed}
+                active={["settings", "admin"].includes(activeTab)}
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                items={[
+                  ...(hasFullStudio ? [{ id: "settings", label: "🎛️ Meta Channels" }] : []),
+                  ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
+                ]}
+              />
+            )}
           </nav>
         </div>
 
@@ -676,7 +747,10 @@ function AppContent({ defaultTab = "dashboard" }) {
                   color="bg-[#ff0000]"
                   icon={Youtube}
                   label="YouTube Analytics"
-                  onClick={() => setActiveTab("analytics")}
+                  onClick={() => {
+                    if (canYoutubeAnalytics) setActiveTab("youtube-analytics");
+                    else if (canInstagramAnalytics) setActiveTab("analytics");
+                  }}
                 />
                 <SocialIcon
                   color="bg-indigo-600"
@@ -707,7 +781,10 @@ function AppContent({ defaultTab = "dashboard" }) {
                 color="bg-[#ff0000]"
                 icon={Youtube}
                 label="YouTube Analytics"
-                onClick={() => setActiveTab("analytics")}
+                onClick={() => {
+                  if (canYoutubeAnalytics) setActiveTab("youtube-analytics");
+                  else if (canInstagramAnalytics) setActiveTab("analytics");
+                }}
               />
               <SocialIcon
                 size="sm"
@@ -783,8 +860,9 @@ function AppContent({ defaultTab = "dashboard" }) {
 
           {/* Header Action Tools */}
           <div className="flex items-center gap-3 self-end sm:self-auto">
-            <SyncStatus account={activeAccount} />
+            {(hasFullStudio || canInstagramAnalytics) && <SyncStatus account={activeAccount} />}
             {/* Quick Action "+ Create" Dropdown */}
+            {hasFullStudio && (
             <div className="relative">
               <button
                 onClick={() => setIsCreateMenuOpen(!isCreateMenuOpen)}
@@ -842,6 +920,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 </>
               )}
             </div>
+            )}
 
             {/* Quick Command Palette Button */}
             <button
@@ -910,21 +989,21 @@ function AppContent({ defaultTab = "dashboard" }) {
         {/* Scrollable Page Body */}
         <main className="flex-1 p-6 md:p-8 xl:p-10 overflow-y-auto custom-scroll min-w-0">
           <div className="max-w-7xl mx-auto w-full">
-            {activeTab === "dashboard" && (
+            {activeTab === "dashboard" && allowedTabs.has("dashboard") && (
               <Dashboard
                 onNavigate={setActiveTab}
                 onStartResearch={handleStartResearch}
                 onGoToStudio={handleGoToStudio}
               />
             )}
-            {activeTab === "research" && (
+            {activeTab === "research" && allowedTabs.has("research") && (
               <ResearchLab
                 onResearchComplete={handleResearchComplete}
                 onGoToStudio={handleGoToStudio}
                 initialKeyword={researchContext?.keyword}
               />
             )}
-            {activeTab === "studio" && (
+            {activeTab === "studio" && allowedTabs.has("studio") && (
               <ContentStudio
                 researchContext={researchContext}
                 onSchedulePost={(content) => {
@@ -934,7 +1013,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 onSendToApproval={() => setActiveTab("approval")}
               />
             )}
-            {activeTab === "calendar" && (
+            {activeTab === "calendar" && allowedTabs.has("calendar") && (
               <ContentCalendar
                 onSelectPost={(post) => {
                   if (post.type === "meta") {
@@ -962,7 +1041,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 }}
               />
             )}
-            {activeTab === "approval" && (
+            {activeTab === "approval" && allowedTabs.has("approval") && (
               <ApprovalBoard
                 onPublishPost={(post) => {
                   setComposerInitialContent(post.caption || post.content || "");
@@ -970,7 +1049,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 }}
               />
             )}
-            {activeTab === "composer" && (
+            {activeTab === "composer" && allowedTabs.has("composer") && (
               <PostComposer
                 initialContent={composerInitialContent}
                 prefillDate={scheduledPrefillDate}
@@ -983,11 +1062,12 @@ function AppContent({ defaultTab = "dashboard" }) {
                 }}
               />
             )}
-            {activeTab === "discover" && <DiscoverHub onStartResearch={handleStartResearch} />}
-            {activeTab === "analytics" && <Analytics />}
-            {activeTab === "campaign-hub" && <CampaignHub />}
-            {activeTab === "instagram-analyzer" && <InstagramAnalyzer />}
-            {activeTab === "settings" && <MetaConnect />}
+            {activeTab === "discover" && allowedTabs.has("discover") && <DiscoverHub onStartResearch={handleStartResearch} />}
+            {activeTab === "analytics" && allowedTabs.has("analytics") && <Analytics />}
+            {activeTab === "youtube-analytics" && allowedTabs.has("youtube-analytics") && <YouTubeAnalytics />}
+            {activeTab === "campaign-hub" && allowedTabs.has("campaign-hub") && <CampaignHub />}
+            {activeTab === "instagram-analyzer" && allowedTabs.has("instagram-analyzer") && <InstagramAnalyzer />}
+            {activeTab === "settings" && allowedTabs.has("settings") && <MetaConnect />}
             {activeTab === "admin" && user.isAdmin && <AdminPanel />}
           </div>
         </main>
@@ -1125,12 +1205,12 @@ function SocialIcon({ color, icon: Icon, label, onClick, size = "md" }) {
 
 export default function App({ defaultTab = "dashboard" }) {
   return (
-    <AccountProvider>
-      <AuthProvider>
+    <AuthProvider>
+      <AccountProvider>
         <ToastProvider>
           <AppContent defaultTab={defaultTab} />
         </ToastProvider>
-      </AuthProvider>
-    </AccountProvider>
+      </AccountProvider>
+    </AuthProvider>
   );
 }

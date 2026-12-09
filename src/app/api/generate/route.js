@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { generateBundle, generateScript } from "@/lib/ai/writer-agent";
 import { generateSEO } from "@/lib/ai/seo-agent";
 import { editContent } from "@/lib/ai/editor-agent";
-import { parseAccountId, getAccountById } from "@/lib/accounts";
+import { getAccountById } from "@/lib/accounts";
+import { resolveServerAccountId } from "@/lib/meta/account-store";
 
 export const maxDuration = 300;
 
@@ -19,7 +20,7 @@ export async function POST(req) {
     }
 
     // Brand voice comes from the account registry, never from the request body.
-    const accountId = parseAccountId(rawAccountId);
+    const accountId = await resolveServerAccountId(rawAccountId);
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
     }
