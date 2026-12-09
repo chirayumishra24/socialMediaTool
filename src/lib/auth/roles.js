@@ -1,44 +1,85 @@
 /**
  * Client- and server-safe role & account permission helpers (no Node built-ins).
+ *
+ * Role model:
+ * - `superadmin` (`isAdmin: true`): Full tool + ID creation (Admin Portal) + Achieved Targets
+ * - `sme` (also honors legacy `social_media`): Complete tool EXCEPT ID creation + Target Sheet
+ * - `auditor`: Read-only analytics across Instagram, YouTube, and Targets
+ * - `analytics_instagram`: Read-only Instagram analytics
+ * - `analytics_youtube`: Read-only YouTube analytics
  */
 
-export const TOOL_ROLES = ["social_media", "analytics_instagram", "analytics_youtube"];
+export const TOOL_ROLES = [
+  "superadmin",
+  "sme",
+  "social_media",
+  "auditor",
+  "analytics_instagram",
+  "analytics_youtube",
+];
 
 function rolesOf(claims) {
   return Array.isArray(claims?.roles) ? claims.roles : [];
 }
 
-/** Social Media Tool access: full `social_media`, any analytics role, or an admin. */
+/** True for Super Admins (`pa2@skillizee.io`, `aarna@cambridgecourtgroup.com`, or `isAdmin`). */
+export function isSuperAdmin(claims) {
+  if (!claims) return false;
+  const roles = rolesOf(claims);
+  return Boolean(claims.isAdmin || roles.includes("superadmin"));
+}
+
+/** True for SME (Social Media Manager). */
+export function isSmeRole(claims) {
+  if (!claims) return false;
+  const roles = rolesOf(claims);
+  return roles.includes("sme") || roles.includes("social_media");
+}
+
+/** True for Analytics Auditor (all analytics read-only, no studio/publishing/admin). */
+export function isAuditorRole(claims) {
+  if (!claims) return false;
+  return rolesOf(claims).includes("auditor");
+}
+
+/** Social Media Tool access: any recognized tool/analytics role or superadmin. */
 export function hasToolAccess(claims) {
   if (!claims) return false;
-  if (claims.isAdmin) return true;
+  if (isSuperAdmin(claims)) return true;
   const roles = rolesOf(claims);
   return TOOL_ROLES.some((r) => roles.includes(r));
 }
 
-/** Full studio, research, calendar, and publishing access. */
+/** Complete tool access (Studio, Research, Composer, Calendar, Analytics, Targets) — SuperAdmin & SME. */
 export function hasFullStudioAccess(claims) {
-  return Boolean(claims && (claims.isAdmin || rolesOf(claims).includes("social_media")));
+  if (!claims) return false;
+  return isSuperAdmin(claims) || isSmeRole(claims);
 }
 
-/** Instagram analytics (Dashboard, Campaigns, Channel Analytics, Profile Audit). */
+/** Instagram analytics (Instagram Analytics, Profile Audit, Channel Analytics). */
 export function canAccessInstagramAnalytics(claims) {
   if (!claims) return false;
-  if (hasFullStudioAccess(claims)) return true;
+  if (hasFullStudioAccess(claims) || isAuditorRole(claims)) return true;
   return rolesOf(claims).includes("analytics_instagram");
 }
 
 /** YouTube channel analytics access. */
 export function canAccessYoutubeAnalytics(claims) {
   if (!claims) return false;
-  if (hasFullStudioAccess(claims)) return true;
+  if (hasFullStudioAccess(claims) || isAuditorRole(claims)) return true;
   return rolesOf(claims).includes("analytics_youtube");
+}
+
+/** Target Dashboard access: SuperAdmin, SME, and Auditor. */
+export function canAccessTargets(claims) {
+  if (!claims) return false;
+  return hasFullStudioAccess(claims) || isAuditorRole(claims);
 }
 
 /** Whether a user may read/act on `accountId` (empty allowedAccounts = all accounts). */
 export function canAccessAccount(claims, accountId) {
   if (!claims) return false;
-  if (claims.isAdmin) return true;
+  if (isSuperAdmin(claims)) return true;
   const allowed = Array.isArray(claims.allowedAccounts) ? claims.allowedAccounts : [];
   return allowed.length === 0 || allowed.includes(accountId);
 }

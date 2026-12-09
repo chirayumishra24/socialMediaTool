@@ -177,19 +177,27 @@ export function isPublicApiRequest({ pathname, method, searchParams }) {
 
 import {
   TOOL_ROLES,
+  isSuperAdmin,
+  isSmeRole,
+  isAuditorRole,
   hasToolAccess,
   hasFullStudioAccess,
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
+  canAccessTargets,
   canAccessAccount,
 } from "./roles.js";
 
 export {
   TOOL_ROLES,
+  isSuperAdmin,
+  isSmeRole,
+  isAuditorRole,
   hasToolAccess,
   hasFullStudioAccess,
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
+  canAccessTargets,
   canAccessAccount,
 };
 
@@ -211,14 +219,21 @@ export function decideApiAccess({ pathname, session }) {
   // Any signed-in user: who-am-I, account list, and SSO hand-off to sibling tools.
   if (pathname.startsWith("/api/auth/") || pathname === "/api/accounts") return { allow: true };
   if (pathname.startsWith("/api/admin/")) {
-    return session.isAdmin ? { allow: true } : { allow: false, status: 403, error: "Admin access required" };
+    return isSuperAdmin(session)
+      ? { allow: true }
+      : { allow: false, status: 403, error: "Super Admin access required" };
   }
   if (!hasToolAccess(session)) {
     return { allow: false, status: 403, error: "No access to the Social Media Tool" };
   }
   if (hasFullStudioAccess(session)) return { allow: true };
 
-  // Analytics-only role restrictions
+  // Analytics / Auditor read-only restrictions
+  if (pathname.startsWith("/api/targets")) {
+    return canAccessTargets(session)
+      ? { allow: true }
+      : { allow: false, status: 403, error: "Targets access required" };
+  }
   if (pathname.startsWith("/api/youtube/analytics")) {
     return canAccessYoutubeAnalytics(session)
       ? { allow: true }
@@ -233,6 +248,6 @@ export function decideApiAccess({ pathname, session }) {
   return {
     allow: false,
     status: 403,
-    error: "Analytics-only account cannot access studio or publishing endpoints",
+    error: "Auditor / analytics-only account cannot access studio or publishing endpoints",
   };
 }

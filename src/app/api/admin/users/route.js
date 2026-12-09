@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getUsers, getUserByEmail, saveUser, deleteUser, isProtectedAdmin } from "@/lib/db";
-import { toPublicUser } from "@/lib/auth/core";
+import { toPublicUser, isSuperAdmin } from "@/lib/auth/core";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 /**
- * The caller must hold an admin session AND still be an admin in the user
+ * The caller must hold a super admin session AND still be a super admin in the user
  * store — the cookie's claim alone could be up to 12h stale.
  */
 async function requireAdmin(req) {
@@ -14,8 +14,8 @@ async function requireAdmin(req) {
   if (auth.response) return auth;
 
   const me = await getUserByEmail(auth.session.sub);
-  if (!me?.isAdmin) {
-    return { response: NextResponse.json({ ok: false, error: "Admin access required" }, { status: 403 }) };
+  if (!isSuperAdmin(me)) {
+    return { response: NextResponse.json({ ok: false, error: "Super Admin access required" }, { status: 403 }) };
   }
   return { session: auth.session };
 }
@@ -49,10 +49,14 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
-    if (isProtectedAdmin(normalizedEmail) && !makeAdmin) {
+    const normalizedRoles = Array.isArray(roles) ? [...roles] : [roles];
+    const effectiveAdmin = Boolean(makeAdmin || normalizedRoles.includes("superadmin") || normalizedRoles.includes("admin"));
+    if (effectiveAdmin && !normalizedRoles.includes("superadmin")) {
+      normalizedRoles.push("superadmin");
+    }
+    if (isProtectedAdmin(normalizedEmail) && !effectiveAdmin) {
       return NextResponse.json(
-        { ok: false, error: "This is a protected administrator account and must stay an admin." },
+        { ok: false, error: "This is a protected Super Admin account and must remain Super Admin." },
         { status: 400 }
       );
     }
@@ -64,8 +68,8 @@ export async function POST(req) {
     const update = {
       email: normalizedEmail,
       name: name || existing?.name || normalizedEmail.split("@")[0],
-      roles: Array.isArray(roles) ? roles : [roles],
-      isAdmin: !!makeAdmin,
+      roles: normalizedRoles,
+      isAdmin: effectiveAdmin,
     };
     if (allowedAccounts !== undefined) {
       update.allowedAccounts = Array.isArray(allowedAccounts)

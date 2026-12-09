@@ -111,6 +111,7 @@ import DiscoverHub from "@/components/DiscoverHub";
 import Analytics from "@/components/Analytics";
 import InstagramAnalytics from "@/components/InstagramAnalytics";
 import YouTubeAnalytics from "@/components/YouTubeAnalytics";
+import TargetsDashboard from "@/components/TargetsDashboard";
 import AdminPanel from "@/components/AdminPanel";
 import InstagramAnalyzer from "@/components/InstagramAnalyzer";
 import MetaDashboard from "@/components/MetaDashboard";
@@ -139,6 +140,7 @@ const TAB_BREADCRUMBS = {
   "instagram-analyzer": { group: "Analytics", page: "Instagram Profile Audit", desc: "Analyze profile engagement, top formats, and hashtag intelligence" },
   "instagram-analytics": { group: "Analytics", page: "Instagram Analytics", desc: "Followers, reach, Reels vs Carousels performance & post-level metrics" },
   "youtube-analytics": { group: "Analytics", page: "YouTube Analytics", desc: "Channel subscribers, Shorts vs Long performance & video engagement" },
+  targets: { group: "Analytics", page: "Target Achievement", desc: "SME Target Sheet aligned against live CCIS, SkilliZee & Lata Ma'am metrics" },
   "campaign-hub": { group: "Analytics", page: "Campaign & Audience Hub", desc: "Review multi-channel campaigns, student outreach, and export data" },
   analytics: { group: "Analytics", page: "Channel Analytics", desc: "Executive pipeline velocity and deep engagement metrics" },
   settings: { group: "System", page: "Meta Channel Setup", desc: "Configure connected accounts, API credentials & preferences" },
@@ -146,7 +148,18 @@ const TAB_BREADCRUMBS = {
 };
 
 function AppContent({ defaultTab = "dashboard" }) {
-  const { user, loading, hasAccess, hasFullStudio, canInstagramAnalytics, canYoutubeAnalytics, logout } = useAuth();
+  const {
+    user,
+    loading,
+    isSuperAdmin,
+    hasAccess,
+    hasFullStudio,
+    canInstagramAnalytics,
+    canYoutubeAnalytics,
+    canTargets,
+    roleLabel,
+    logout,
+  } = useAuth();
   const { activeAccount, accounts, switchAccount } = useAccount();
   const accountList = useMemo(() => Object.values(accounts || {}), [accounts]);
   const [activeTab, setActiveTab] = useState(defaultTab);
@@ -211,6 +224,7 @@ function AppContent({ defaultTab = "dashboard" }) {
         "instagram-analyzer",
         "instagram-analytics",
         "youtube-analytics",
+        "targets",
         "campaign-hub",
         "analytics",
         "settings",
@@ -224,10 +238,13 @@ function AppContent({ defaultTab = "dashboard" }) {
       if (canYoutubeAnalytics) {
         tabs.add("youtube-analytics");
       }
+      if (canTargets) {
+        tabs.add("targets");
+      }
     }
-    if (user?.isAdmin) tabs.add("admin");
+    if (isSuperAdmin) tabs.add("admin");
     return tabs;
-  }, [hasFullStudio, canInstagramAnalytics, canYoutubeAnalytics, user?.isAdmin]);
+  }, [hasFullStudio, canInstagramAnalytics, canYoutubeAnalytics, canTargets, isSuperAdmin]);
 
   const analyticsNavItems = useMemo(() => {
     const items = [];
@@ -238,6 +255,9 @@ function AppContent({ defaultTab = "dashboard" }) {
     if (canYoutubeAnalytics) {
       items.push({ id: "youtube-analytics", label: "▶️ YouTube Analytics" });
     }
+    if (canTargets) {
+      items.push({ id: "targets", label: "🎯 Targets & Sheet" });
+    }
     if (hasFullStudio) {
       items.push({ id: "campaign-hub", label: "📑 Campaign Export Hub" });
     }
@@ -245,7 +265,7 @@ function AppContent({ defaultTab = "dashboard" }) {
       items.push({ id: "analytics", label: "📊 Channel Analytics" });
     }
     return items;
-  }, [canInstagramAnalytics, canYoutubeAnalytics, hasFullStudio]);
+  }, [canInstagramAnalytics, canYoutubeAnalytics, canTargets, hasFullStudio]);
 
   const firstAllowedTab = useMemo(() => {
     if (allowedTabs.has("dashboard")) return "dashboard";
@@ -457,7 +477,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 <SidebarGroupNav
                   icon={BarChart3}
                   label="Analytics"
-                  active={["instagram-analytics", "instagram-analyzer", "youtube-analytics", "campaign-hub", "analytics"].includes(activeTab)}
+                  active={["instagram-analytics", "instagram-analyzer", "youtube-analytics", "targets", "campaign-hub", "analytics"].includes(activeTab)}
                   activeTab={activeTab}
                   onSelectTab={(id) => {
                     setActiveTab(id);
@@ -466,7 +486,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                   items={analyticsNavItems}
                 />
               )}
-              {(hasFullStudio || user.isAdmin) && (
+              {(hasFullStudio || isSuperAdmin) && (
                 <SidebarGroupNav
                   icon={Sliders}
                   label="Settings"
@@ -478,7 +498,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                   }}
                   items={[
                     ...(hasFullStudio ? [{ id: "settings", label: "🎛️ Meta Channels" }] : []),
-                    ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
+                    ...(isSuperAdmin ? [{ id: "admin", label: "🔐 Super Admin (IDs)" }] : []),
                   ]}
                 />
               )}
@@ -492,7 +512,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 </div>
                 <div className="text-left">
                   <p className="text-xs font-black text-slate-800 dark:text-slate-100">{user?.name || "User"}</p>
-                  <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.isAdmin ? "Admin" : "Director"}</p>
+                  <p className="text-[9px] font-bold text-slate-400 uppercase">{roleLabel}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -716,7 +736,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 items={analyticsNavItems}
               />
             )}
-            {(hasFullStudio || user.isAdmin) && (
+            {(hasFullStudio || isSuperAdmin) && (
               <SidebarGroupNav
                 icon={Sliders}
                 label="Settings"
@@ -726,7 +746,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 onSelectTab={setActiveTab}
                 items={[
                   ...(hasFullStudio ? [{ id: "settings", label: "🎛️ Meta Channels" }] : []),
-                  ...(user.isAdmin ? [{ id: "admin", label: "🔐 Admin Portal" }] : []),
+                  ...(isSuperAdmin ? [{ id: "admin", label: "🔐 Super Admin (IDs)" }] : []),
                 ]}
               />
             )}
@@ -821,7 +841,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 <div className="truncate">
                   <p className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">{user?.name || "User"}</p>
                   <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-                    {user?.isAdmin ? "Admin" : "Director"}
+                    {roleLabel}
                   </p>
                 </div>
               </div>
@@ -832,7 +852,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 </div>
                 <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 hidden group-hover:flex flex-col bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs px-2.5 py-1.5 rounded-xl shadow-xl whitespace-nowrap z-50 pointer-events-none animate-fade-in">
                   <span className="font-black">{user?.name || "User"}</span>
-                  <span className="text-[9px] opacity-70 uppercase tracking-wider">{user?.isAdmin ? "Admin" : "Director"}</span>
+                  <span className="text-[9px] opacity-70 uppercase tracking-wider">{roleLabel}</span>
                 </div>
               </div>
             )}
@@ -1081,10 +1101,11 @@ function AppContent({ defaultTab = "dashboard" }) {
             {activeTab === "analytics" && allowedTabs.has("analytics") && <Analytics />}
             {activeTab === "instagram-analytics" && allowedTabs.has("instagram-analytics") && <InstagramAnalytics />}
             {activeTab === "youtube-analytics" && allowedTabs.has("youtube-analytics") && <YouTubeAnalytics />}
+            {activeTab === "targets" && allowedTabs.has("targets") && <TargetsDashboard />}
             {activeTab === "campaign-hub" && allowedTabs.has("campaign-hub") && <CampaignHub />}
             {activeTab === "instagram-analyzer" && allowedTabs.has("instagram-analyzer") && <InstagramAnalyzer />}
             {activeTab === "settings" && allowedTabs.has("settings") && <MetaConnect />}
-            {activeTab === "admin" && user.isAdmin && <AdminPanel />}
+            {activeTab === "admin" && isSuperAdmin && <AdminPanel />}
           </div>
         </main>
       </div>

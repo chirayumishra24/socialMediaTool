@@ -471,13 +471,14 @@ log); is `accountId` actually reaching `graphRequest`.
 - **Direct Meta credentials:** `saveDirectMetaCredentials(accountId, { accessToken, igAccountId, fbPageId })` validates credentials against Meta Graph API v22.0 and writes directly to `meta_tokens/<accountId>`, enabling instant analytics without waiting for OAuth per brand. Custom per-account `metaAppId`/`metaAppSecret` are also supported for OAuth.
 - **Tailwind v4 literal class invariant:** All dynamic account styling MUST select one of the preset keys in `ACCOUNT_COLOR_PRESETS` (`indigo`, `emerald`, `purple`, `rose`, `amber`, `sky`) in `src/lib/accounts.js`.
 
-### 2. Analytics-Only Role Auth & Account Scoping
-- `src/lib/auth/core.js` supports four tool/analytics roles inside `TOOL_ROLES`:
-  - `social_media` (full Studio, Composer, Calendar, Analytics access)
-  - `analytics_instagram` (read-only access to Instagram/Meta analytics: `/api/meta/status`, `/api/meta/insights*`, `/api/meta/instagram/scrape`, `/api/meta/facebook/posts`)
-  - `analytics_youtube` (read-only access to `/api/youtube/analytics`)
-- Analytics-only users are blocked (`403`) at `decideApiAccess` and in the UI from Studio, R&D cycles, Composer, Approval Queue, Calendar, Meta Settings, and Admin routes.
-- **Per-user Account Scoping & KRA Readiness:** User documents in `skilizee_users` support `allowedAccounts: string[]` (enforced in JWT claims, `canAccessAccount`, `/api/accounts`, `AccountContext`, and API route `requireSession({ scope, accountId })`) and `kraTargets` for upcoming KRA/KPI benchmark tracking.
+### 2. Roles, Account Scoping & Target Sheet Alignment
+- `src/lib/auth/roles.js` & `src/lib/auth/core.js` support 5 tool/analytics roles in `TOOL_ROLES`:
+  - `superadmin` (`isAdmin: true`; protected Super Admins `pa2@skillizee.io`, `aarna@cambridgecourtgroup.com`): full tool + Admin user/ID creation (`/api/admin/*`) + Achieved Targets view
+  - `sme` (and legacy alias `social_media`): complete tool (Home, Studio, Research, Composer, Approval, Calendar, Analytics, Meta Settings, Target Sheet) **except** Admin ID creation (`/api/admin/*`)
+  - `auditor`: read-only analytics across Instagram, YouTube, and `/api/targets` (blocked `403` from studio/publishing/admin)
+  - `analytics_instagram` / `analytics_youtube`: channel-specific read-only analytics
+- **SME Target Sheet Alignment (`/api/targets`):** `src/lib/targets-sheet.js` parses the live Google Sheet `Target Dashboard` CSV (`16GwaJyfdHChIDUo45hpQIL3Q4eY4mJCutSdr-_6pXsY`) for `ccis`, `skillizee`, and `lata-maam` (`Instagram` & `YouTube`) and evaluates attainment against live Meta & YouTube measured metrics.
+- **Per-user Account Scoping:** User documents in `skilizee_users` support `allowedAccounts: string[]` (enforced in JWT claims, `canAccessAccount`, `/api/accounts`, `AccountContext`, and API route `requireSession({ scope, accountId })`).
 
 ### 3. YouTube Analytics Endpoint (`/api/youtube/analytics` & `/api/youtube/auth`)
 - `GET /api/youtube/analytics?accountId=<id>&channel=<handleOrId>` (gated by `scope: "youtube_analytics"` + `accountId`, cached 15m in `meta_response_cache`) returns:

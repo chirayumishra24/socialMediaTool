@@ -2,10 +2,14 @@
 
 import { createContext, useContext, useState, useEffect } from "react";
 import {
+  isSuperAdmin as checkSuperAdmin,
+  isSmeRole,
+  isAuditorRole,
   hasToolAccess,
   hasFullStudioAccess,
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
+  canAccessTargets,
   canAccessAccount,
 } from "./auth/roles";
 
@@ -95,10 +99,23 @@ export function AuthProvider({ children }) {
     window.location.href = "/?login=true";
   };
 
+  const isSuperAdminUser = checkSuperAdmin(user);
+  const isSme = isSmeRole(user);
+  const isAuditor = isAuditorRole(user);
   const hasAccess = hasToolAccess(user);
   const hasFullStudio = hasFullStudioAccess(user);
   const canInstagramAnalytics = canAccessInstagramAnalytics(user);
   const canYoutubeAnalytics = canAccessYoutubeAnalytics(user);
+  const canTargets = canAccessTargets(user);
+  const roleLabel = isSuperAdminUser
+    ? "Super Admin"
+    : isSme
+    ? "SME"
+    : isAuditor
+    ? "Auditor"
+    : canInstagramAnalytics || canYoutubeAnalytics
+    ? "Analytics"
+    : "Member";
 
   return (
     <AuthContext.Provider
@@ -107,10 +124,15 @@ export function AuthProvider({ children }) {
         login,
         logout,
         loading,
+        isSuperAdmin: isSuperAdminUser,
+        isSme,
+        isAuditor,
         hasAccess,
         hasFullStudio,
         canInstagramAnalytics,
         canYoutubeAnalytics,
+        canTargets,
+        roleLabel,
         canAccessAccount: (accountId) => canAccessAccount(user, accountId),
         refreshUser: loadCurrentUser,
       }}

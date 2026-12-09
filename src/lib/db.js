@@ -14,8 +14,8 @@ import {
 
 const LOCAL_DB_PATH = "e:/skilizee/users-db.json";
 
-// System administrators that cannot be deleted from the admin panel.
-const PROTECTED_ADMINS = ["pa1@skillizee.io", "pa2@skillizee.io"];
+// System super administrators that cannot be deleted or demoted from the admin panel.
+const PROTECTED_ADMINS = ["pa1@skillizee.io", "pa2@skillizee.io", "aarna@cambridgecourtgroup.com"];
 
 /** Protected administrators can't be deleted or demoted, so the tool can never lose all its admins. */
 export function isProtectedAdmin(email) {

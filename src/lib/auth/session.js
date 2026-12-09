@@ -14,7 +14,9 @@ import {
   hasFullStudioAccess,
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
+  canAccessTargets,
   canAccessAccount,
+  isSuperAdmin,
 } from "./core";
 
 export const SESSION_COOKIE = "skz_session";
@@ -106,8 +108,8 @@ export function requireSession(request, { admin = false, anyUser = false, scope 
   if (!session) {
     return { response: NextResponse.json({ ok: false, error: "Not signed in" }, { status: 401 }) };
   }
-  if (admin && !session.isAdmin) {
-    return { response: NextResponse.json({ ok: false, error: "Admin access required" }, { status: 403 }) };
+  if (admin && !isSuperAdmin(session)) {
+    return { response: NextResponse.json({ ok: false, error: "Super Admin access required" }, { status: 403 }) };
   }
   if (!admin && !anyUser && !hasToolAccess(session)) {
     return { response: NextResponse.json({ ok: false, error: "No access to the Social Media Tool" }, { status: 403 }) };
@@ -120,6 +122,9 @@ export function requireSession(request, { admin = false, anyUser = false, scope 
   }
   if (scope === "youtube_analytics" && !canAccessYoutubeAnalytics(session)) {
     return { response: NextResponse.json({ ok: false, error: "YouTube Analytics access required" }, { status: 403 }) };
+  }
+  if (scope === "targets" && !canAccessTargets(session)) {
+    return { response: NextResponse.json({ ok: false, error: "Targets access required" }, { status: 403 }) };
   }
   if (accountId && !canAccessAccount(session, accountId)) {
     return { response: NextResponse.json({ ok: false, error: `No access to account '${accountId}'` }, { status: 403 }) };

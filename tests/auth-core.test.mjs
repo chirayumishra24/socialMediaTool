@@ -14,7 +14,9 @@ import {
   hasFullStudioAccess,
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
+  canAccessTargets,
   canAccessAccount,
+  isSuperAdmin,
   LOGIN_POLICY,
   lockRemainingMs,
   nextFailureRecord,
@@ -181,6 +183,29 @@ test("analytics-only roles gate Instagram/YouTube analytics vs full studio and a
   assert.equal(decideApiAccess({ pathname: "/api/youtube/analytics", session: ytOnly }).allow, true);
   assert.equal(decideApiAccess({ pathname: "/api/meta/instagram/scrape", session: ytOnly }).status, 403);
   assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: ytOnly }).status, 403);
+
+  // SME (Social Media Manager): complete tool + targets EXCEPT ID creation (/api/admin/*)
+  const sme = { sub: "sme@skillizee.io", roles: ["sme", "social_media"], isAdmin: false };
+  assert.equal(hasFullStudioAccess(sme), true);
+  assert.equal(isSuperAdmin(sme), false);
+  assert.equal(canAccessTargets(sme), true);
+  assert.equal(decideApiAccess({ pathname: "/api/generate", session: sme }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: sme }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/targets", session: sme }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/admin/users", session: sme }).status, 403);
+
+  // Auditor: read-only analytics across Instagram, YouTube, and Targets; blocked from studio/admin
+  const auditor = { sub: "audit@skillizee.io", roles: ["auditor"], isAdmin: false };
+  assert.equal(hasFullStudioAccess(auditor), false);
+  assert.equal(canAccessInstagramAnalytics(auditor), true);
+  assert.equal(canAccessYoutubeAnalytics(auditor), true);
+  assert.equal(canAccessTargets(auditor), true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/insights/overview", session: auditor }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/youtube/analytics", session: auditor }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/targets", session: auditor }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/generate", session: auditor }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: auditor }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/admin/users", session: auditor }).status, 403);
 });
 
 // ─── login throttling ────────────────────────────────────────────────────────

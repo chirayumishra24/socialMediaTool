@@ -38,12 +38,13 @@ export default function AdminPanel() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [roles, setRoles] = useState({
-    linkedin: false,
-    social_media: false,
+    sme: false,
+    auditor: false,
     analytics_instagram: false,
     analytics_youtube: false,
+    linkedin: false,
     podcast: false,
-    admin: false
+    superadmin: false,
   });
   const [allowedAccounts, setAllowedAccounts] = useState([]);
   const [isAdminRole, setIsAdminRole] = useState(false);
@@ -119,12 +120,13 @@ export default function AdminPanel() {
     setPassword("");
     setName("");
     setRoles({
-      linkedin: false,
-      social_media: false,
+      sme: false,
+      auditor: false,
       analytics_instagram: false,
       analytics_youtube: false,
+      linkedin: false,
       podcast: false,
-      admin: false
+      superadmin: false,
     });
     setAllowedAccounts([]);
     setIsAdminRole(false);
@@ -136,16 +138,19 @@ export default function AdminPanel() {
     setEmail(editingUser.email);
     setPassword(""); // blank keeps the current password
     setName(editingUser.name || "");
+    const uRoles = Array.isArray(editingUser.roles) ? editingUser.roles : [];
+    const superFlag = Boolean(editingUser.isAdmin || uRoles.includes("superadmin") || uRoles.includes("admin"));
     setRoles({
-      linkedin: editingUser.roles.includes("linkedin"),
-      social_media: editingUser.roles.includes("social_media"),
-      analytics_instagram: editingUser.roles.includes("analytics_instagram"),
-      analytics_youtube: editingUser.roles.includes("analytics_youtube"),
-      podcast: editingUser.roles.includes("podcast"),
-      admin: editingUser.roles.includes("admin")
+      sme: uRoles.includes("sme") || uRoles.includes("social_media"),
+      auditor: uRoles.includes("auditor"),
+      analytics_instagram: uRoles.includes("analytics_instagram"),
+      analytics_youtube: uRoles.includes("analytics_youtube"),
+      linkedin: uRoles.includes("linkedin"),
+      podcast: uRoles.includes("podcast"),
+      superadmin: superFlag,
     });
     setAllowedAccounts(Array.isArray(editingUser.allowedAccounts) ? editingUser.allowedAccounts : []);
-    setIsAdminRole(editingUser.isAdmin || false);
+    setIsAdminRole(superFlag);
     setError("");
   };
 
@@ -272,9 +277,13 @@ export default function AdminPanel() {
     setSuccess("");
 
     // Build roles array based on checkboxes
-    const rolesArray = Object.keys(roles).filter(k => roles[k]);
-    if (isAdminRole && !rolesArray.includes("admin")) {
-      rolesArray.push("admin");
+    const rolesArray = Object.keys(roles).filter((k) => roles[k]);
+    if (roles.sme && !rolesArray.includes("social_media")) {
+      rolesArray.push("social_media");
+    }
+    if (isAdminRole) {
+      if (!rolesArray.includes("superadmin")) rolesArray.push("superadmin");
+      if (!rolesArray.includes("admin")) rolesArray.push("admin");
     }
 
     try {
@@ -480,10 +489,11 @@ export default function AdminPanel() {
               
               <div className="space-y-2">
                 {[
+                  { id: "sme", label: "SME (Social Media Manager — Full Tool except ID Creation)" },
+                  { id: "auditor", label: "Auditor (Analytics Only — IG, YouTube & Targets)" },
+                  { id: "analytics_instagram", label: "Instagram Analytics Only" },
+                  { id: "analytics_youtube", label: "YouTube Analytics Only" },
                   { id: "linkedin", label: "LinkedIn Growth Tool" },
-                  { id: "social_media", label: "Social Media Tool (Full Studio)" },
-                  { id: "analytics_instagram", label: "Instagram Analytics Only (Audit + Metrics)" },
-                  { id: "analytics_youtube", label: "YouTube Analytics Only (Channel + Videos)" },
                   { id: "podcast", label: "AI Podcast Tool" }
                 ].map((item) => (
                   <label
@@ -511,7 +521,7 @@ export default function AdminPanel() {
                     disabled={editingProtected}
                     className="w-4.5 h-4.5 text-[#0F2942] bg-slate-100 border-slate-300 rounded focus:ring-[#0F2942] cursor-pointer"
                   />
-                  <span className="text-xs font-black text-[#0F2942] uppercase tracking-wide">Administrator Status</span>
+                  <span className="text-xs font-black text-[#0F2942] uppercase tracking-wide">Super Admin (Full Tool + ID Creation + All Targets)</span>
                 </label>
               </div>
             </div>
@@ -608,19 +618,23 @@ export default function AdminPanel() {
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex flex-wrap gap-1">
-                          {u.isAdmin && (
-                            <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-[#0F2942]/10 text-[#0F2942]">
-                              Admin
+                          {(u.isAdmin || u.roles.includes("superadmin")) && (
+                            <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-[#0F2942]/15 text-[#0F2942]">
+                              Super Admin
                             </span>
                           )}
-                          {u.roles.map((r) => (
+                          {u.roles
+                            .filter((r) => !(r === "admin" || r === "superadmin" || (r === "social_media" && u.roles.includes("sme"))))
+                            .map((r) => (
                             <span
                               key={r}
                               className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
                                 r === "linkedin"
                                   ? "bg-sky-100 text-sky-700"
-                                  : r === "social_media"
+                                  : r === "sme" || r === "social_media"
                                   ? "bg-indigo-100 text-indigo-700"
+                                  : r === "auditor"
+                                  ? "bg-emerald-100 text-emerald-700"
                                   : r === "analytics_instagram"
                                   ? "bg-rose-100 text-rose-700"
                                   : r === "analytics_youtube"
@@ -628,8 +642,10 @@ export default function AdminPanel() {
                                   : "bg-purple-100 text-purple-700"
                               }`}
                             >
-                              {r === "social_media"
-                                ? "Full Social"
+                              {r === "sme" || r === "social_media"
+                                ? "SME"
+                                : r === "auditor"
+                                ? "Auditor"
                                 : r === "analytics_instagram"
                                 ? "IG Analytics"
                                 : r === "analytics_youtube"
