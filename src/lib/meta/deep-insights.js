@@ -93,7 +93,7 @@ const ONLINE_FOLLOWERS_METRIC = "online_followers";
  * @param {"day"|"week"|"days_28"} period
  * @returns {Promise<object>}
  */
-export async function fetchAccountInsights(period = "days_28", accountId = "skillizee") {
+export async function fetchAccountInsights(period = "days_28", accountId) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -186,7 +186,7 @@ export async function fetchAccountInsights(period = "days_28", accountId = "skil
  * Requires IG Business account with 100+ followers.
  * @returns {Promise<{ city: object, country: object, genderAge: object, onlineFollowers: object }>}
  */
-export async function fetchAudienceDemographics(accountId = "skillizee") {
+export async function fetchAudienceDemographics(accountId) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -285,7 +285,7 @@ const POST_METRICS_CAROUSEL = ["reach", "saves", "shares", "total_interactions",
  * @param {string} accountId — account whose access token to query with
  * @returns {Promise<object>}
  */
-export async function fetchDeepPostInsights(mediaId, mediaType, mediaProductType, accountId = "skillizee") {
+export async function fetchDeepPostInsights(mediaId, mediaType, mediaProductType, accountId) {
   const isReel = mediaProductType === "REELS" || mediaProductType === "REEL";
   const isVideo = mediaType === "VIDEO" && !isReel;
   const isCarousel = mediaType === "CAROUSEL_ALBUM";
@@ -339,7 +339,7 @@ export async function fetchDeepPostInsights(mediaId, mediaType, mediaProductType
  * @param {number} limit — max posts to fetch (default 50)
  * @returns {Promise<Array<{ post: object, insights: object }>>}
  */
-export async function fetchAllPostsWithDeepInsights(limit = 50, accountId = "skillizee") {
+export async function fetchAllPostsWithDeepInsights(limit = 50, accountId) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -458,7 +458,7 @@ const FB_DEEP_METRICS = [
  * @param {"day"|"week"|"days_28"} period
  * @returns {Promise<object>}
  */
-export async function fetchFacebookDeepInsights(period = "week", accountId = "skillizee") {
+export async function fetchFacebookDeepInsights(period = "week", accountId) {
   const rateCheck = checkRateLimit("facebook", accountId);
   if (!rateCheck.allowed) {
     throw new Error("Facebook API rate limit exceeded.");

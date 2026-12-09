@@ -10,6 +10,8 @@
  * vanish before the next GET could read it.
  */
 
+import { assertAccountId } from "../accounts";
+
 const CALENDAR_COLLECTION = "content_calendars";
 
 // In-memory fallback (also serves as a same-instance cache)
@@ -56,7 +58,8 @@ function sanitize(value) {
  * @param {object} [requestOptions] — the options the calendar was generated with
  * @returns {Promise<object>} — the stored record
  */
-export async function saveCalendar(calendar, accountId = "skillizee", requestOptions = null) {
+export async function saveCalendar(calendar, accountId, requestOptions = null) {
+  assertAccountId(accountId, "saveCalendar");
   if (!calendar) throw new Error("Calendar is required");
 
   const record = sanitize({
@@ -88,7 +91,8 @@ export async function saveCalendar(calendar, accountId = "skillizee", requestOpt
  * @param {string} accountId
  * @returns {Promise<object|null>}
  */
-export async function loadCalendar(accountId = "skillizee") {
+export async function loadCalendar(accountId) {
+  assertAccountId(accountId, "loadCalendar");
   const db = await getFirestore();
   if (db) {
     try {

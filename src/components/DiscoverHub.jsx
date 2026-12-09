@@ -36,7 +36,10 @@ export default function DiscoverHub({ onStartResearch }) {
 
     try {
       const res = await fetch(`/api/discover?q=${encodeURIComponent(term)}&platforms=${selectedPlatforms.join(",")}`);
-      if (!res.ok) throw new Error("Discovery failed");
+      if (!res.ok) {
+        const failure = await res.json().catch(() => ({}));
+        throw new Error(failure.error || "Discovery failed");
+      }
       const data = await res.json();
       setResults(data.results || []);
       toast.success("Signals Found", `Retrieved ${data.results?.length || 0} trending signals for "${term}"`);
@@ -145,7 +148,7 @@ export default function DiscoverHub({ onStartResearch }) {
                   <div className="flex gap-4">
                     <div className="shrink-0 flex flex-col items-center gap-2 pt-1">
                       <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-[11px] font-black ${i === 0 ? "bg-yellow-500/10 text-yellow-500" : "bg-bg-elevated text-txt-muted"}`}>{i + 1}</div>
-                      <div className="text-[10px] font-bold text-success bg-success/5 px-1.5 rounded border border-success/10">{item.score}</div>
+                      <div className="text-[10px] font-bold text-success bg-success/5 px-1.5 rounded border border-success/10">{item.score ?? "—"}</div>
                     </div>
                     <div className="flex-1 min-w-0 space-y-3">
                       <div className="flex items-start justify-between gap-3">

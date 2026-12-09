@@ -41,7 +41,7 @@ export async function generateContentCalendar(options = {}) {
     startDate,
     endDate,
     postsPerWeek = 5,
-    accountId = "skillizee",
+    accountId,
   } = options;
 
   console.log(`[Calendar Agent] [${accountId}] Starting content calendar pipeline...`);

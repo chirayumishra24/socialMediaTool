@@ -47,6 +47,8 @@ const FORMATS = [
 
 const STYLES = ["professional", "casual", "hinglish", "story", "data", "provocative", "educational"];
 
+const NO_POSTS = [];
+
 export default function ContentStudio({ researchContext, onSchedulePost, onSendToApproval }) {
   const toast = useToast();
   const { activeAccount } = useAccount();
@@ -62,20 +64,27 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("script");
   const [isSaved, setIsSaved] = useState(false);
-  const [performanceData, setPerformanceData] = useState([]);
+  // Top posts for the active account only — keyed so a switch never feeds the
+  // writer the other account's performance data.
+  const [topContent, setTopContent] = useState({ accountId: null, posts: [] });
+  const performanceData = topContent.accountId === activeAccount.id ? topContent.posts : NO_POSTS;
   const [editableScript, setEditableScript] = useState("");
 
   useEffect(() => {
-    fetch("/api/meta/insights")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.platforms) {
-          const top = data.platforms.flatMap((p) => p.topContent || []);
-          setPerformanceData(top);
-        }
+    const accountId = activeAccount.id;
+    const controller = new AbortController();
+    fetch(`/api/meta/insights?accountId=${encodeURIComponent(accountId)}`, { signal: controller.signal })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `Request failed (${res.status})`);
+        setTopContent({ accountId, posts: (data.platforms || []).flatMap((p) => p.topContent || []) });
       })
-      .catch(() => {});
-  }, []);
+      .catch((err) => {
+        // Generation still works without it; the writer just gets no past-performance hints.
+        if (err.name !== "AbortError") console.warn(`[ContentStudio] [${accountId}] Performance data unavailable:`, err.message);
+      });
+    return () => controller.abort();
+  }, [activeAccount.id]);
 
   useEffect(() => {
     if (researchContext?.keyword) {
@@ -138,6 +147,7 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
             research: researchSummary,
             bundle: isBundle,
             performanceData,
+            accountId: activeAccount.id,
           }),
         });
         if (!res.ok) {
@@ -162,7 +172,7 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
         setLoading(false);
       }
     },
-    [keyword, format, style, audience, location, researchContext, performanceData, toast]
+    [keyword, format, style, audience, location, researchContext, performanceData, toast, activeAccount.id]
   );
 
   const handleRefineScript = async (modifier) => {
@@ -178,6 +188,7 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
           format,
           style,
           audience,
+          accountId: activeAccount.id,
         }),
       });
       const data = await res.json();

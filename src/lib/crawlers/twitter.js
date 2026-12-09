@@ -217,7 +217,8 @@ function generateFallback(query) {
     author: "@trending",
     url: `https://x.com/search?q=${encodeURIComponent(query)}`,
     thumbnail: "", publishedAt: new Date(Date.now() - i * 3600000).toISOString(),
-    metrics: { views: 0, likes: Math.floor(Math.random() * 5000), comments: Math.floor(Math.random() * 200) },
+    metrics: { views: null, likes: null, comments: null },
+    metricsMeasured: false,
     tags: [query.split(" ")[0]], isFallback: true,
   }));
 }

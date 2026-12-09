@@ -26,6 +26,15 @@ export const ACCOUNTS = {
     defaultUsername: "skillizee.io",
     // localStorage key prefix
     storagePrefix: "skilizee",
+    // Brand voice for every writer prompt on this account (applied server-side
+    // by /api/generate). null = not configured: the prompt says so rather than
+    // letting the model guess. Source: the team's audience copy formerly in CampaignHub.
+    brand: {
+      audience: "High school students (14–18) interested in entrepreneurship, internships and gamified courses; their parents and educators",
+      values: "Real workplace exposure, student testimonials, practical skill building",
+      tone: null,
+      avoidWords: null,
+    },
     // Environment variable prefix for Meta credentials
     metaEnvPrefix: "META",
     ui: {
@@ -52,6 +61,8 @@ export const ACCOUNTS = {
     accentColor: "emerald",
     defaultUsername: "ccis.india",
     storagePrefix: "ccis",
+    // Not configured yet — fill in from CCIS's own brand guidelines.
+    brand: { audience: null, values: null, tone: null, avoidWords: null },
     metaEnvPrefix: "CCIS_META",
     ui: {
       brandSuffix: "text-emerald-600 dark:text-emerald-400",
@@ -74,7 +85,7 @@ export const DEFAULT_ACCOUNT_ID = "skillizee";
  * Get account config by ID. Falls back to skillizee if not found.
  */
 export function getAccountById(accountId) {
-  return ACCOUNTS[accountId] || ACCOUNTS[DEFAULT_ACCOUNT_ID];
+  return ACCOUNTS[parseAccountId(accountId) || DEFAULT_ACCOUNT_ID];
 }
 
 /**
@@ -82,5 +93,25 @@ export function getAccountById(accountId) {
  * to a known account. Unknown values fall back to the default account.
  */
 export function resolveAccountId(accountId) {
-  return ACCOUNTS[accountId] ? accountId : DEFAULT_ACCOUNT_ID;
+  return parseAccountId(accountId) || DEFAULT_ACCOUNT_ID;
+}
+
+/**
+ * Strict form for API routes: the account id, or null when missing/unknown.
+ * Routes answer null with a 400 — falling back would act on the wrong
+ * account (e.g. publish to @skillizee.io when the client meant CCIS).
+ */
+export function parseAccountId(accountId) {
+  return typeof accountId === "string" && Object.hasOwn(ACCOUNTS, accountId) ? accountId : null;
+}
+
+/**
+ * Server-side guard for the layers that pick credentials or storage keys.
+ * A dropped argument throws here instead of silently reading another account.
+ */
+export function assertAccountId(accountId, where = "") {
+  if (!parseAccountId(accountId)) {
+    throw new Error(`${where ? `${where}: ` : ""}accountId is required (got ${JSON.stringify(accountId)})`);
+  }
+  return accountId;
 }

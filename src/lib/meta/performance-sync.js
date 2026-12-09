@@ -14,7 +14,7 @@ import { getValidAccessToken } from "./meta-auth";
  * @param {Array} contentItems - List of content items from storage
  * @param {Function} updateContentTrackingFn - Function to update tracking details
  */
-export async function syncPublishedContentMetrics(contentItems, updateContentTrackingFn, accountId = "skillizee") {
+export async function syncPublishedContentMetrics(contentItems, updateContentTrackingFn, accountId) {
   if (!contentItems || contentItems.length === 0) return { syncedCount: 0, errors: [] };
 
   // Filter items that are published and have a platform + published URL/post ID
@@ -40,7 +40,7 @@ export async function syncPublishedContentMetrics(contentItems, updateContentTra
         const syncStatus = await getInstagramSyncStatus(accountId);
         if (syncStatus.ready) {
           console.log(`[Performance Sync] Syncing Instagram post: ${postId || publishedUrl}`);
-          const res = await syncInstagramPost({ publishedUrl, postId });
+          const res = await syncInstagramPost({ publishedUrl, postId, accountId });
           if (res?.performance) {
             updateContentTrackingFn(item.id, {
               publication: {
@@ -59,7 +59,7 @@ export async function syncPublishedContentMetrics(contentItems, updateContentTra
         }
       } else if (platform === "facebook" && postId) {
         console.log(`[Performance Sync] Syncing Facebook post ID: ${postId}`);
-        const fbInsights = await getPostInsights(postId);
+        const fbInsights = await getPostInsights(postId, accountId);
         if (fbInsights) {
           updateContentTrackingFn(item.id, {
             publication: {

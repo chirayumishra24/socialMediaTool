@@ -57,13 +57,15 @@ Violating any of these breaks the tool quietly — no error, just wrong data.
 **1. Every Meta call carries `accountId`.**
 Two live accounts share this codebase: `skillizee` (@skillizee.io, env prefix
 `META_`) and `ccis` (@ccis.india, prefix `CCIS_META_`). Every lib function takes
-`accountId` and **defaults it to `"skillizee"`**. Omitting the argument does not
-throw — it silently queries CCIS's account ID with Skillizee's access token, and
-returns an error or an empty set that the caller swallows into a `.catch()`.
-Thread it through every layer: route → agent → lib → `graphRequest`.
+`accountId` with **no default**. The credential and storage layers call
+`assertAccountId()` and throw on a missing one; routes call `parseAccountId()`
+and answer a missing or unknown id with 400 "A valid accountId is required".
+(The old `= "skillizee"` defaults silently queried CCIS's account with
+Skillizee's token and fed the error into a `.catch()`.) Thread it through every
+layer: route → agent → lib → `graphRequest`.
 
 ```js
-resolveAccountId(body.accountId)        // routes: normalize untrusted input first
+parseAccountId(body.accountId)          // routes: strict; null → 400. resolveAccountId falls back to the default — UI only
 graphRequest(path, params, accountId)   // 3rd arg is NOT optional in practice
 fbGraphRequest(path, params, true, accountId)
 ```
@@ -342,8 +344,8 @@ Optimization targets, from `writer-agent.js`:
 
 **Add a `/api/meta/*` route.** `export const dynamic = "force-dynamic"` (still
 valid — Cache Components is not enabled in `next.config.mjs`). Add
-`maxDuration` if it calls Gemini or polls IG publishing. `resolveAccountId` the
-account first. Return the invariant-3 envelope.
+`maxDuration` if it calls Gemini or polls IG publishing. `parseAccountId` the
+account first and return 400 when it is null. Return the invariant-3 envelope.
 
 **Change what the calendar generates.** Prompt and normalizer both live in
 `calendar-agent.js` — a new field needs adding in `buildCalendarPrompt`'s JSON
@@ -357,7 +359,11 @@ two in step).
 
 **Add a per-account setting.** `ACCOUNTS` in `accounts.js`, with literal
 Tailwind strings under `ui`, an env prefix under `metaEnvPrefix`, and a
-`storagePrefix` for localStorage isolation.
+`storagePrefix` for localStorage isolation. Brand voice lives under `brand`
+(`tone`, `audience`, `values`, `avoidWords`; `null` = not configured).
+`/api/generate` reads it server-side from `accountId` and ignores any brand
+sent by the client; `buildBrandContext()` labels missing fields rather than
+letting the model invent them.
 
 **Debug empty analytics.** In order: is `getMetaConfig(accountId).ready` true;
 is the token valid (`getValidAccessToken` throws with code 190 on expiry —

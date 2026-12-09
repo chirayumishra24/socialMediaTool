@@ -107,7 +107,7 @@ export function buildManualProfile(manualData) {
     contentType: p.contentType || "Static Image",
     likes: parseInt(p.likes) || 0,
     comments: parseInt(p.comments) || 0,
-    views: parseInt(p.views) || 0,
+    views: p.views === "" || p.views == null || isNaN(parseInt(p.views)) ? null : parseInt(p.views),
     timestamp: p.timestamp || p.date || null,
     thumbnail: p.thumbnail || "",
     hashtags: p.hashtags || (p.caption || "").match(/#[\w]+/g) || [],
@@ -232,11 +232,13 @@ export function computeAnalytics(posts, profile) {
 
   const totalLikes = posts.reduce((s, p) => s + p.likes, 0);
   const totalComments = posts.reduce((s, p) => s + p.comments, 0);
-  const totalViews = posts.reduce((s, p) => s + p.views, 0);
+  // Views are often unmeasured (null); average only the posts that have them.
+  const withViews = posts.filter((p) => typeof p.views === "number");
+  const totalViews = withViews.reduce((s, p) => s + p.views, 0);
 
   const avgLikes = Math.round(totalLikes / posts.length);
   const avgComments = Math.round(totalComments / posts.length);
-  const avgViews = Math.round(totalViews / posts.length);
+  const avgViews = withViews.length ? Math.round(totalViews / withViews.length) : null;
 
   const followers = profile.followers || 1;
   const engagementRate = (((avgLikes + avgComments) / followers) * 100).toFixed(2);

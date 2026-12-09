@@ -5,6 +5,7 @@
  */
 
 import { generateGPT } from "./ai-client";
+import { buildBrandContext } from "./brand-voice";
 
 const FORMAT_SPECS = {
   youtube_long: {
@@ -130,9 +131,7 @@ export async function generateScript({
     researchContext = parts.join("\n");
   }
 
-  const brandCtx = brandVoice
-    ? `\nBRAND VOICE: Tone=${brandVoice.tone || "N/A"}, Audience=${brandVoice.audience || "N/A"}, Values=${brandVoice.values || "N/A"}, AVOID: ${brandVoice.avoidWords || "None"}\n`
-    : "";
+  const brandCtx = buildBrandContext(brandVoice);
 
   const prompt = `You are one of the world's top content strategists — your scripts consistently get millions of views.
 

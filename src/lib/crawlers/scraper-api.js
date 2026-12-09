@@ -134,12 +134,10 @@ function parseGoogleSearchResults(html, platform, query) {
         ? "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=500&auto=format&fit=crop&q=60"
         : "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500&auto=format&fit=crop&q=60",
       publishedAt: new Date().toISOString(),
-      metrics: {
-        views: Math.floor(Math.random() * 8000) + 1200,
-        likes: Math.floor(Math.random() * 850) + 120,
-        comments: Math.floor(Math.random() * 45) + 8,
-        engagement: "High",
-      },
+      // A search-result page carries no engagement numbers. null = not measured;
+      // never substitute an estimate — these values reach the research prompt.
+      metrics: { views: null, likes: null, comments: null, engagement: null },
+      metricsMeasured: false,
       tags: hashtags.length > 0 ? hashtags : [`#${query.replace(/\s+/g, "").toLowerCase()}`],
       contentFormat: isVideo ? "Reel / Video" : "Social Post",
       isVideo,

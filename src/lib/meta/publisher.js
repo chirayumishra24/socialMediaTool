@@ -20,7 +20,7 @@ import { buildGraphUrl, checkRateLimit, trackApiCall } from "./meta-config";
  *
  * @param {{ imageUrl: string, caption: string, mediaType?: "IMAGE"|"VIDEO"|"CAROUSEL_ALBUM" }} options
  */
-export async function publishToInstagram({ imageUrl, caption, mediaType = "IMAGE", accountId = "skillizee" }) {
+export async function publishToInstagram({ imageUrl, caption, mediaType = "IMAGE", accountId }) {
   if (!imageUrl) throw new Error("imageUrl is required for Instagram publishing.");
   if (!caption) throw new Error("Caption is required for Instagram publishing.");
 
@@ -92,7 +92,7 @@ export async function publishToInstagram({ imageUrl, caption, mediaType = "IMAGE
 /**
  * Poll container status until ready or timeout.
  */
-async function waitForContainerReady(containerId, accessToken, maxAttempts = 10, intervalMs = 3000, accountId = "skillizee") {
+async function waitForContainerReady(containerId, accessToken, maxAttempts = 10, intervalMs = 3000, accountId) {
   for (let i = 0; i < maxAttempts; i++) {
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
 
@@ -124,7 +124,7 @@ async function waitForContainerReady(containerId, accessToken, maxAttempts = 10,
  *
  * @param {{ message: string, link?: string, imageUrl?: string }} options
  */
-export async function publishToFacebook({ message, link, imageUrl, accountId = "skillizee" }) {
+export async function publishToFacebook({ message, link, imageUrl, accountId }) {
   if (!message && !link && !imageUrl) {
     throw new Error("At least one of message, link, or imageUrl is required.");
   }
@@ -263,7 +263,7 @@ export function validatePublishPayload({ caption, platforms, mediaUrl }) {
  * @param {{ caption: string, platforms: string[], mediaUrl?: string, scheduledAt?: string }} options
  * @returns {Promise<{ results: object[], errors: object[] }>}
  */
-export async function publishToMultiplePlatforms({ caption, platforms, mediaUrl, scheduledAt, accountId = "skillizee" }) {
+export async function publishToMultiplePlatforms({ caption, platforms, mediaUrl, scheduledAt, accountId }) {
   if (!caption) throw new Error("Caption is required.");
   if (!platforms?.length) throw new Error("At least one platform must be selected.");
 

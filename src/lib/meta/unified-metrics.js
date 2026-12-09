@@ -17,14 +17,14 @@ import { fetchAccountInsights, fetchAudienceDemographics, buildOptimalPostingHea
  * @param {"day"|"week"|"days_28"} period
  * @returns {Promise<{ platforms: object[], aggregate: object, comparison: object }>}
  */
-export async function getUnifiedMetrics(period = "week", accountId = "skillizee") {
+export async function getUnifiedMetrics(period = "week", accountId) {
   const status = await getConnectionStatus(accountId);
   const platforms = [];
 
   // Instagram
   if (status.instagram?.accountId) {
     try {
-      const igData = await fetchInstagramMetrics(status.instagram.username);
+      const igData = await fetchInstagramMetrics(status.instagram.username, accountId);
       platforms.push(igData);
     } catch (err) {
       console.warn("[Unified Metrics] Instagram fetch failed:", err.message);
@@ -35,7 +35,7 @@ export async function getUnifiedMetrics(period = "week", accountId = "skillizee"
   // Facebook
   if (status.facebook?.pageId) {
     try {
-      const fbData = await fetchFacebookMetrics(status.facebook.pageId, period);
+      const fbData = await fetchFacebookMetrics(status.facebook.pageId, period, accountId);
       platforms.push(fbData);
     } catch (err) {
       console.warn("[Unified Metrics] Facebook fetch failed:", err.message);
@@ -52,17 +52,18 @@ export async function getUnifiedMetrics(period = "week", accountId = "skillizee"
 
 // ─── Instagram Metrics ─────────────────────────────────────────
 
-async function fetchInstagramMetrics(username) {
-  const data = await fetchInstagramProfileFromMeta(username);
+async function fetchInstagramMetrics(username, accountId) {
+  const data = await fetchInstagramProfileFromMeta(username, accountId);
   const { profile, posts, analysis } = data;
 
   const totalEngagement = posts.reduce((s, p) => s + p.likes + p.comments, 0);
-  const totalViews = posts.reduce((s, p) => s + p.views, 0);
+  const measuredViews = posts.filter((p) => typeof p.views === "number");
+  const totalViews = measuredViews.length ? measuredViews.reduce((s, p) => s + p.views, 0) : null;
 
   // Fetch deep insights in parallel (non-blocking — fallback to empty on failure)
   const [accountInsights, demographics] = await Promise.all([
-    fetchAccountInsights("days_28").catch(() => ({})),
-    fetchAudienceDemographics().catch(() => ({ available: false })),
+    fetchAccountInsights("days_28", accountId).catch(() => ({})),
+    fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
   ]);
 
   const heatmap = buildOptimalPostingHeatmap(demographics?.onlineFollowers || {});
@@ -88,7 +89,7 @@ async function fetchInstagramMetrics(username) {
     },
     deepInsights: {
       reach: accountInsights?.reach?.value || 0,
-      impressions: accountInsights?.impressions?.value || 0,
+      views: accountInsights?.views?.value ?? null, // v22: impressions was replaced by views
       profileViews: accountInsights?.profile_views?.value || 0,
       websiteClicks: accountInsights?.website_clicks?.value || 0,
       followerGrowth: accountInsights?.follower_count?.timeSeries || [],
@@ -108,11 +109,11 @@ async function fetchInstagramMetrics(username) {
 
 // ─── Facebook Metrics ──────────────────────────────────────────
 
-async function fetchFacebookMetrics(pageId, period) {
+async function fetchFacebookMetrics(pageId, period, accountId) {
   const [profile, posts, insights] = await Promise.all([
-    fetchFacebookPageProfile(pageId),
-    fetchFacebookPagePosts(pageId, 12),
-    getPageInsights(pageId, period).catch(() => ({})),
+    fetchFacebookPageProfile(pageId, accountId),
+    fetchFacebookPagePosts(pageId, 12, accountId),
+    getPageInsights(pageId, period, undefined, accountId).catch(() => ({})),
   ]);
 
   const totalEngagement = posts.reduce((s, p) => s + p.engagement, 0);

@@ -3,7 +3,7 @@ import { fetchInstagramProfileFromMeta, getInstagramSyncStatus } from "@/lib/met
 import { buildManualProfile } from "@/lib/crawlers/profile-scraper";
 import fs from "fs";
 import path from "path";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -40,7 +40,7 @@ export async function POST(req) {
     writeDebugLog("Received POST request", body);
 
     const { username, manual, accountId: rawAccountId } = body;
-    const accountId = resolveAccountId(rawAccountId);
+    const accountId = parseAccountId(rawAccountId);
 
     // Manual / Chrome-extension stats. This is the recovery path when the Meta
     // lookup cannot resolve the profile — without it the analyzer has no way to
@@ -60,6 +60,11 @@ export async function POST(req) {
         { ok: true, ...built, dataSource: built.source },
         { headers: corsHeaders }
       );
+    }
+
+    // Everything below reads a connected Meta account.
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400, headers: corsHeaders });
     }
 
     writeDebugLog(`Dashboard requested username: "${username}"`);

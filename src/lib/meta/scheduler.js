@@ -5,6 +5,7 @@
  * Provides functions to schedule, retrieve, cancel, and publish queued posts.
  */
 
+import { assertAccountId } from "../accounts";
 import { publishToInstagram, publishToFacebook, validateMediaUrl } from "./publisher";
 import { saveTokenData, getTokenData } from "./meta-auth";
 
@@ -47,7 +48,8 @@ async function getFirestore() {
  * Schedule a new post.
  * @param {{ caption: string, platforms: string[], mediaUrl?: string, scheduledAt: string }} post
  */
-export async function schedulePost({ caption, platforms, mediaUrl, scheduledAt, accountId = "skillizee" }) {
+export async function schedulePost({ caption, platforms, mediaUrl, scheduledAt, accountId }) {
+  assertAccountId(accountId, "schedulePost");
   if (!caption) throw new Error("Caption is required");
   if (!platforms || platforms.length === 0) throw new Error("At least one platform is required");
   if (!scheduledAt) throw new Error("Scheduled time (scheduledAt) is required");
@@ -89,7 +91,8 @@ export async function schedulePost({ caption, platforms, mediaUrl, scheduledAt, 
  * treated as belonging to the default account.
  * Pass accountId = null to retrieve every account's queue (cron sweeps only).
  */
-export async function getScheduledPosts(accountId = "skillizee") {
+export async function getScheduledPosts(accountId) {
+  if (accountId !== null) assertAccountId(accountId, "getScheduledPosts"); // null = every account (cron)
   const belongsToAccount = (p) =>
     accountId === null || (p.accountId || "skillizee") === accountId;
 

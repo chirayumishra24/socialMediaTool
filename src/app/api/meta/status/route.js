@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getConnectionStatus } from "@/lib/meta/meta-auth";
 import { getMetaConfig } from "@/lib/meta/meta-config";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,10 @@ export const dynamic = "force-dynamic";
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
     const status = await getConnectionStatus(accountId);
     const { ready } = getMetaConfig(accountId);
 

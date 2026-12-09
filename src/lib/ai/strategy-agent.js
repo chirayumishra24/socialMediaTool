@@ -14,7 +14,7 @@ import { loadCalendar } from "./calendar-store.js";
  * @param {string} accountId — account whose calendar/strategy context to use
  * @returns {Promise<object>} — parsed strategy with 7 sections
  */
-export async function generateStrategy(profileData, profileContext, accountId = "skillizee") {
+export async function generateStrategy(profileData, profileContext, accountId) {
   // Prefer the durably stored calendar; fall back to this instance's context.
   const activeCalendar =
     (await loadCalendar(accountId).catch(() => null)) || getActiveCalendar(accountId);
@@ -37,7 +37,7 @@ function buildStrategyPrompt(profileData, ctx, activeCalendar = null) {
   // Build post table
   const postTable = posts.map((p, i) => {
     const date = p.timestamp ? new Date(p.timestamp).toLocaleDateString() : "N/A";
-    return `${i + 1}. [${p.contentType}] ${date} | ❤️ ${p.likes} | 💬 ${p.comments} | 👁️ ${p.views} | "${p.caption.substring(0, 80)}..."`;
+    return `${i + 1}. [${p.contentType}] ${date} | ❤️ ${p.likes} | 💬 ${p.comments} | 👁️ ${p.views ?? "not measured"} | "${p.caption.substring(0, 80)}..."`;
   }).join("\n");
 
   // Build hashtag summary
@@ -73,7 +73,7 @@ ${postTable}
 
 - Avg Likes: ${analysis.avgLikes}
 - Avg Comments: ${analysis.avgComments}
-- Avg Views: ${analysis.avgViews}
+- Avg Views: ${analysis.avgViews == null ? "UNAVAILABLE — views are not in the media list; do not cite a view count" : analysis.avgViews}
 - Engagement Rate: ${analysis.engagementRate}%
 - Top Format: ${analysis.topFormat}
 - Format Distribution: Reels (${analysis.formatDistribution.reels}), Carousels (${analysis.formatDistribution.carousels}), Static (${analysis.formatDistribution.static})
@@ -98,6 +98,7 @@ ${postTable}
 Based on the REAL data above (not generic advice), produce a comprehensive Instagram strategy.
 
 Every recommendation MUST reference specific data points from the scraped profile above.
+Never invent a metric. Where a value above says "not measured" or UNAVAILABLE, do not estimate it — say it is unmeasured in the relevant reasoning and base the recommendation on the measured likes, comments, formats and dates instead.
 
 WRITING QUALITY RULES:
 - Avoid AI clichés (no "delve", "landscape", "testament to", "unleash", "elevate", "synergy", "revolutionize").

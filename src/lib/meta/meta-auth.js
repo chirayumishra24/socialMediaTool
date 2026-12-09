@@ -9,6 +9,7 @@
  * 5. Auto-discover connected IG accounts and FB Pages
  */
 
+import { assertAccountId } from "../accounts";
 import { getMetaConfig, buildGraphUrl, GRAPH_API_BASE } from "./meta-config";
 
 // ─── Token Storage (Firestore or in-memory fallback) ───────────
@@ -95,7 +96,8 @@ async function getFirestore() {
  * @param {object} tokenData
  * @param {string} accountId - Account ID for scoping
  */
-export async function saveTokenData(tokenData, accountId = "skillizee") {
+export async function saveTokenData(tokenData, accountId) {
+  assertAccountId(accountId, "saveTokenData");
   const data = {
     ...tokenData,
     accountId,
@@ -126,7 +128,8 @@ export async function saveTokenData(tokenData, accountId = "skillizee") {
  * Retrieve stored token data.
  * @param {string} accountId
  */
-export async function getTokenData(accountId = "skillizee") {
+export async function getTokenData(accountId) {
+  assertAccountId(accountId, "getTokenData");
   const cached = readTokenCache(accountId);
   if (cached !== undefined) return cached;
 
@@ -167,7 +170,8 @@ export async function getTokenData(accountId = "skillizee") {
  * Delete stored token data (disconnect).
  * @param {string} accountId
  */
-export async function deleteTokenData(accountId = "skillizee") {
+export async function deleteTokenData(accountId) {
+  assertAccountId(accountId, "deleteTokenData");
   const db = await getFirestore();
   if (db) {
     try {
@@ -187,7 +191,7 @@ export async function deleteTokenData(accountId = "skillizee") {
  * @param {string} code
  * @param {string} accountId
  */
-export async function exchangeCodeForToken(code, accountId = "skillizee") {
+export async function exchangeCodeForToken(code, accountId) {
   const { config } = getMetaConfig(accountId);
 
   if (!config.appId || !config.appSecret || !config.redirectUri) {
@@ -219,7 +223,7 @@ export async function exchangeCodeForToken(code, accountId = "skillizee") {
 /**
  * Exchange a short-lived token for a long-lived token (60 days).
  */
-export async function exchangeForLongLivedToken(shortLivedToken, accountId = "skillizee") {
+export async function exchangeForLongLivedToken(shortLivedToken, accountId) {
   const { config } = getMetaConfig(accountId);
 
   const url = buildGraphUrl("/oauth/access_token", {
@@ -247,7 +251,7 @@ export async function exchangeForLongLivedToken(shortLivedToken, accountId = "sk
 /**
  * Refresh a long-lived token (generates a new one valid for 60 more days).
  */
-export async function refreshLongLivedToken(currentToken, accountId = "skillizee") {
+export async function refreshLongLivedToken(currentToken, accountId) {
   const { config } = getMetaConfig(accountId);
 
   const url = buildGraphUrl("/oauth/access_token", {
@@ -277,7 +281,7 @@ export async function refreshLongLivedToken(currentToken, accountId = "skillizee
 /**
  * Discover connected Facebook Pages and Instagram Business accounts.
  */
-export async function discoverConnectedAccounts(accessToken, accountId = "skillizee") {
+export async function discoverConnectedAccounts(accessToken, accountId) {
   // 1. Get user's Facebook Pages
   const pagesUrl = buildGraphUrl("/me/accounts", {
     fields: "id,name,access_token,category,instagram_business_account{id,username,name,profile_picture_url,followers_count}",
@@ -334,7 +338,7 @@ export async function discoverConnectedAccounts(accessToken, accountId = "skilli
  * Priority: Firestore stored token → env variable → error
  * @param {string} accountId
  */
-export async function getValidAccessToken(accountId = "skillizee") {
+export async function getValidAccessToken(accountId) {
   // 1. Check stored token
   const stored = await getTokenData(accountId);
 
@@ -398,7 +402,7 @@ export async function getValidAccessToken(accountId = "skillizee") {
  * Get the connected Instagram account ID.
  * @param {string} accountId
  */
-export async function getInstagramAccountId(accountId = "skillizee") {
+export async function getInstagramAccountId(accountId) {
   const stored = await getTokenData(accountId);
   if (stored?.igAccountId) return stored.igAccountId;
 
@@ -412,7 +416,7 @@ export async function getInstagramAccountId(accountId = "skillizee") {
  * Get the connected Facebook Page ID and its page access token.
  * @param {string} accountId
  */
-export async function getFacebookPageCredentials(accountId = "skillizee") {
+export async function getFacebookPageCredentials(accountId) {
   const stored = await getTokenData(accountId);
   if (stored?.fbPageId && stored?.pageAccessToken) {
     return { pageId: stored.fbPageId, pageAccessToken: stored.pageAccessToken };
@@ -434,7 +438,7 @@ export async function getFacebookPageCredentials(accountId = "skillizee") {
  * @param {string} code
  * @param {string} accountId
  */
-export async function completeOAuthFlow(code, accountId = "skillizee") {
+export async function completeOAuthFlow(code, accountId) {
   // Step 1: Exchange code for short-lived token
   console.log(`[Meta Auth] [${accountId}] Step 1: Exchanging authorization code...`);
   const shortLived = await exchangeCodeForToken(code, accountId);
@@ -483,7 +487,7 @@ export async function completeOAuthFlow(code, accountId = "skillizee") {
  * Get full connection status for the UI.
  * @param {string} accountId
  */
-export async function getConnectionStatus(accountId = "skillizee") {
+export async function getConnectionStatus(accountId) {
   const stored = await getTokenData(accountId);
   const { config, ready, missing } = getMetaConfig(accountId);
 

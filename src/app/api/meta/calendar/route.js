@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { generateContentCalendar } from "@/lib/ai/calendar-agent";
 import { setActiveCalendar } from "@/lib/ai/strategy-context";
 import { saveCalendar, loadCalendar } from "@/lib/ai/calendar-store";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // the full insights → AI pipeline is slow
@@ -25,7 +25,10 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
 
-    const accountId = resolveAccountId(body.accountId);
+    const accountId = parseAccountId(body.accountId);
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
     const options = {
       niche: body.niche || "General",
       goals: Array.isArray(body.goals)
@@ -61,7 +64,10 @@ export async function POST(request) {
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
     const stored = await loadCalendar(accountId);
 
     if (!stored) {

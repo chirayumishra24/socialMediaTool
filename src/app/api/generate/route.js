@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { generateBundle, generateScript } from "@/lib/ai/writer-agent";
 import { generateSEO } from "@/lib/ai/seo-agent";
 import { editContent } from "@/lib/ai/editor-agent";
+import { parseAccountId, getAccountById } from "@/lib/accounts";
 
 export const maxDuration = 300;
 
@@ -9,14 +10,20 @@ export async function POST(req) {
   try {
     const {
       keyword, format, style, audience, location, research,
-      brandVoice, performanceData,
+      accountId: rawAccountId, performanceData,
       bundle = false, bundleFormats = ["instagram_reel", "x_thread", "linkedin_post"]
     } = await req.json().catch(() => ({}));
 
     if (!keyword) {
-      return NextResponse.json({ error: "Missing keyword" }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Missing keyword" }, { status: 400 });
     }
 
+    // Brand voice comes from the account registry, never from the request body.
+    const accountId = parseAccountId(rawAccountId);
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
+    const brandVoice = getAccountById(accountId).brand ?? null;
 
     if (bundle) {
       const rawScripts = await generateBundle({
@@ -43,6 +50,7 @@ export async function POST(req) {
       const scripts = Object.fromEntries(optimizedScripts);
 
       return NextResponse.json({
+        ok: true,
         bundle: true,
         scripts,
         metadata: {
@@ -78,6 +86,7 @@ export async function POST(req) {
     const finalScript = editing?.editedScript || script;
 
     return NextResponse.json({
+      ok: true,
       script: finalScript,
       originalScript: script,
       seo,
@@ -91,6 +100,6 @@ export async function POST(req) {
     });
   } catch (error) {
     console.error("Generation Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
 }

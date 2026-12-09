@@ -9,6 +9,8 @@
  * credentials) and are made publicly readable so the Graph API can fetch them.
  */
 
+import { assertAccountId } from "../accounts";
+
 // Instagram rejects images above 8 MB on the container endpoint.
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -90,7 +92,8 @@ export function validateMediaFile(file) {
  * @param {string} accountId
  * @returns {Promise<{ url: string, path: string, contentType: string, size: number }>}
  */
-export async function uploadPublicMedia(file, accountId = "skillizee") {
+export async function uploadPublicMedia(file, accountId) {
+  assertAccountId(accountId, "uploadPublicMedia");
   const invalid = validateMediaFile(file);
   if (invalid) throw new Error(invalid);
 

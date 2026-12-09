@@ -5,6 +5,8 @@
  * for week-over-week trending and historical AI analysis.
  */
 
+import { assertAccountId } from "../accounts.js";
+
 const SNAPSHOTS_COLLECTION = "analytics_snapshots";
 const POST_PERFORMANCE_COLLECTION = "post_performance_log";
 
@@ -95,7 +97,8 @@ export function toFirestoreSafe(value) {
  * @param {object} data — The snapshot data
  * @returns {Promise<object>} — The saved snapshot
  */
-export async function saveAnalyticsSnapshot(data, accountId = "skillizee") {
+export async function saveAnalyticsSnapshot(data, accountId) {
+  assertAccountId(accountId, "saveAnalyticsSnapshot");
   const dateKey = new Date().toISOString().slice(0, 10);
   const snapshot = {
     id: `snap_${accountId}_${dateKey}`,
@@ -135,7 +138,8 @@ export async function saveAnalyticsSnapshot(data, accountId = "skillizee") {
  * @param {string} accountId — Account identifier
  * @returns {Promise<object[]>}
  */
-export async function getRecentSnapshots(count = 8, accountId = "skillizee") {
+export async function getRecentSnapshots(count = 8, accountId) {
+  assertAccountId(accountId, "getRecentSnapshots");
   const db = await getFirestore();
   if (db) {
     try {
@@ -187,7 +191,8 @@ export async function getRecentSnapshots(count = 8, accountId = "skillizee") {
  * @param {string} mediaId
  * @param {object} metrics — { reach, impressions, saves, shares, ... }
  */
-export async function logPostPerformance(mediaId, metrics, accountId = "skillizee") {
+export async function logPostPerformance(mediaId, metrics, accountId) {
+  assertAccountId(accountId, "logPostPerformance");
   const logEntry = {
     mediaId,
     accountId,
@@ -219,7 +224,8 @@ export async function logPostPerformance(mediaId, metrics, accountId = "skillize
  * @param {string} accountId
  * @returns {Promise<object[]>}
  */
-export async function getPostPerformanceHistory(mediaId, accountId = "skillizee") {
+export async function getPostPerformanceHistory(mediaId, accountId) {
+  assertAccountId(accountId, "getPostPerformanceHistory");
   const db = await getFirestore();
   if (db) {
     try {
@@ -275,9 +281,9 @@ export function computeTrends(snapshots) {
   const previous = snapshots[1];
 
   const trendKeys = [
-    { key: "followers", path: "account.followers" },
+    { key: "newFollowers", path: "account.newFollowers" },
     { key: "reach", path: "account.reach_28d" },
-    { key: "impressions", path: "account.impressions_28d" },
+    { key: "views", path: "account.views_28d" },
     { key: "profileViews", path: "account.profileViews_7d" },
     { key: "websiteClicks", path: "account.websiteClicks_7d" },
     { key: "reelAvgReach", path: "contentBreakdown.reels.avgReach" },
@@ -291,8 +297,17 @@ export function computeTrends(snapshots) {
   const direction = {};
 
   for (const { key, path } of trendKeys) {
-    const curVal = getNestedValue(current, path) || 0;
-    const prevVal = getNestedValue(previous, path) || 0;
+    const rawCur = getNestedValue(current, path);
+    const rawPrev = getNestedValue(previous, path);
+    // A metric missing from either snapshot (e.g. stored before it was
+    // recorded) has no trend — reporting a change from 0 would be invented.
+    if (rawCur == null || rawPrev == null) {
+      trends[key] = { available: false };
+      direction[key] = "unknown";
+      continue;
+    }
+    const curVal = Number(rawCur) || 0;
+    const prevVal = Number(rawPrev) || 0;
 
     const change = curVal - prevVal;
     const percentChange = prevVal > 0 ? ((change / prevVal) * 100).toFixed(1) : "N/A";
@@ -309,8 +324,9 @@ export function computeTrends(snapshots) {
 
   // Generate human-readable summary
   const summaryParts = [];
-  if (direction.followers === "up") summaryParts.push(`Followers grew by ${trends.followers.change}`);
-  if (direction.followers === "down") summaryParts.push(`Lost ${Math.abs(trends.followers.change)} followers`);
+  if (trends.newFollowers?.available !== false && direction.newFollowers !== "flat") {
+    summaryParts.push(`Net new followers ${trends.newFollowers.current} (previous snapshot ${trends.newFollowers.previous})`);
+  }
   if (direction.reelAvgReach === "up") summaryParts.push(`Reel reach up ${trends.reelAvgReach.percentChange}%`);
   if (direction.reelAvgReach === "down") summaryParts.push(`Reel reach down ${trends.reelAvgReach.percentChange}%`);
 
@@ -391,9 +407,14 @@ export function buildSnapshotFromInsights(accountInsights, postsWithInsights, de
 
   return {
     account: {
-      followers: accountInsights?.follower_count?.timeSeries?.[accountInsights.follower_count.timeSeries.length - 1]?.value || 0,
+      // follower_count is net NEW followers per day (v22), not the total —
+      // sum the series. The follower total is not part of account insights.
+      newFollowers: Array.isArray(accountInsights?.follower_count?.timeSeries)
+        ? accountInsights.follower_count.timeSeries.reduce((s, p) => s + (Number(p.value) || 0), 0)
+        : null,
       reach_28d: accountInsights?.reach?.value || 0,
-      impressions_28d: accountInsights?.impressions?.value || 0,
+      // v22 replaced impressions with views; impressions was never fetched.
+      views_28d: accountInsights?.views?.value ?? null,
       profileViews_7d: accountInsights?.profile_views?.value || 0,
       websiteClicks_7d: accountInsights?.website_clicks?.value || 0,
       emailContacts_7d: accountInsights?.email_contacts?.value || 0,

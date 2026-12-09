@@ -7,7 +7,7 @@
  * Supports multiple accounts by reading account-specific env vars.
  */
 
-import { getAccountById, resolveAccountId, DEFAULT_ACCOUNT_ID } from "../accounts";
+import { assertAccountId, getAccountById, parseAccountId } from "../accounts";
 
 const GRAPH_API_BASE = "https://graph.facebook.com";
 const DEFAULT_GRAPH_VERSION = "v22.0";
@@ -48,7 +48,8 @@ function getAccountRateLimitCounters(accountId) {
  * @param {string} accountId - Account ID (e.g. "skillizee", "ccis")
  * @returns {{ ready, missing, config }}
  */
-export function getMetaConfig(accountId = "skillizee") {
+export function getMetaConfig(accountId) {
+  assertAccountId(accountId, "getMetaConfig");
   const account = getAccountById(accountId);
   const prefix = account.metaEnvPrefix;
 
@@ -85,7 +86,7 @@ export function getMetaConfig(accountId = "skillizee") {
 /**
  * Build a full Meta Graph API URL.
  */
-export function buildGraphUrl(path, params = {}, version, accountId = "skillizee") {
+export function buildGraphUrl(path, params = {}, version, accountId) {
   const { config } = getMetaConfig(accountId);
   const v = version || config.graphVersion;
   const url = new URL(`${GRAPH_API_BASE}/${v}${path}`);
@@ -109,17 +110,18 @@ const STATE_DELIMITER = "~";
  * tells the callback which account the user is connecting.
  */
 export function buildOAuthState(accountId, nonce = "") {
-  const acct = resolveAccountId(accountId);
+  const acct = assertAccountId(accountId, "buildOAuthState");
   return `${acct}${STATE_DELIMITER}${nonce || Date.now()}`;
 }
 
 /**
  * Decode the account id from an OAuth `state` value.
- * Unknown or malformed state falls back to the default account.
+ * Returns null for unknown or malformed state: the callback must refuse it
+ * rather than save the granted token under a guessed account.
  */
 export function parseOAuthState(state) {
-  if (!state || typeof state !== "string") return DEFAULT_ACCOUNT_ID;
-  return resolveAccountId(state.split(STATE_DELIMITER)[0]);
+  if (!state || typeof state !== "string") return null;
+  return parseAccountId(state.split(STATE_DELIMITER)[0]);
 }
 
 /** httpOnly cookie holding the nonce that GET /api/meta/auth put into `state`. */
@@ -134,8 +136,8 @@ export function parseOAuthNonce(state) {
 /**
  * Get the OAuth login URL for Meta.
  */
-export function getOAuthLoginUrl(nonce = "", accountId = DEFAULT_ACCOUNT_ID) {
-  const acct = resolveAccountId(accountId);
+export function getOAuthLoginUrl(nonce, accountId) {
+  const acct = assertAccountId(accountId, "getOAuthLoginUrl");
   const { config } = getMetaConfig(acct);
   const prefix = getAccountById(acct).metaEnvPrefix;
 
@@ -161,7 +163,7 @@ export function getOAuthLoginUrl(nonce = "", accountId = DEFAULT_ACCOUNT_ID) {
  * @param {string} accountId
  * @returns {{ allowed: boolean, remaining: number, resetsIn: number }}
  */
-export function checkRateLimit(platform, accountId = "skillizee") {
+export function checkRateLimit(platform, accountId) {
   const limit = RATE_LIMITS[platform];
   if (!limit) return { allowed: true, remaining: Infinity, resetsIn: 0 };
 
@@ -190,7 +192,7 @@ export function checkRateLimit(platform, accountId = "skillizee") {
 /**
  * Increment the rate limit counter for a platform and account.
  */
-export function trackApiCall(platform, accountId = "skillizee") {
+export function trackApiCall(platform, accountId) {
   const counters = getAccountRateLimitCounters(accountId);
   const counter = counters[platform];
   if (counter) counter.count += 1;

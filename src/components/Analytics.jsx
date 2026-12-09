@@ -20,12 +20,31 @@ function toBreakdownRows(list) {
 export default function Analytics() {
   const { activeAccount } = useAccount();
   const [activeTab, setActiveTab] = useState("pipeline"); // pipeline, meta, deep
-  const [deepData, setDeepData] = useState(null);
-  const [deepLoading, setDeepLoading] = useState(false);
+  // { accountId, data } or { accountId, error } — keyed by account so a switch
+  // never shows the previous account's numbers.
+  const [deep, setDeep] = useState(null);
+  const deepIsCurrent = deep?.accountId === activeAccount?.id;
+  const deepLoading = activeTab === "deep" && !deepIsCurrent;
   const stats = useStats(activeAccount?.storagePrefix);
   const content = useContentHistory(activeAccount?.storagePrefix);
   const research = useResearchHistory(activeAccount?.storagePrefix);
   const performance = usePerformanceInsights(activeAccount?.storagePrefix);
+
+  useEffect(() => {
+    const accountId = activeAccount?.id;
+    if (activeTab !== "deep" || !accountId || deep?.accountId === accountId) return;
+    const controller = new AbortController();
+    fetch(`/api/meta/insights/deep?period=days_28&accountId=${encodeURIComponent(accountId)}`, { signal: controller.signal })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `Request failed (${res.status})`);
+        setDeep({ accountId, data });
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") setDeep({ accountId, error: err.message });
+      });
+    return () => controller.abort();
+  }, [activeTab, activeAccount?.id, deep?.accountId]);
 
   if (!stats) return <div className="p-20 text-center text-txt-muted animate-pulse">Initializing Executive Dashboard...</div>;
 
@@ -74,17 +93,7 @@ export default function Analytics() {
             Meta Insights
           </button>
           <button
-            onClick={() => {
-              setActiveTab("deep");
-              if (!deepData && !deepLoading) {
-                setDeepLoading(true);
-                fetch("/api/meta/insights/deep?period=days_28")
-                  .then((r) => r.json())
-                  .then((data) => { if (data.success) setDeepData(data); })
-                  .catch(() => {})
-                  .finally(() => setDeepLoading(false));
-              }
-            }}
+            onClick={() => setActiveTab("deep")}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === "deep" ? "bg-white text-txt shadow-sm" : "text-txt-muted hover:text-txt"
             }`}
@@ -95,7 +104,7 @@ export default function Analytics() {
       </div>
 
       {activeTab === "deep" ? (
-        <DeepInsightsPanel data={deepData} loading={deepLoading} />
+        <DeepInsightsPanel data={deepIsCurrent ? deep.data : null} error={deepIsCurrent ? deep.error : null} loading={deepLoading} />
       ) : activeTab === "meta" ? (
         <MetaDashboard />
       ) : (
@@ -327,7 +336,7 @@ function MiniMetric({ label, value }) {
   );
 }
 
-function DeepInsightsPanel({ data, loading }) {
+function DeepInsightsPanel({ data, error, loading }) {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -342,7 +351,7 @@ function DeepInsightsPanel({ data, loading }) {
       <div className="text-center py-16 text-txt-muted">
         <Activity className="w-12 h-12 mx-auto mb-4 opacity-30" />
         <p className="font-bold">Deep Insights Unavailable</p>
-        <p className="text-sm mt-1">Connect your Meta account to unlock deep analytics.</p>
+        <p className="text-sm mt-1">{error || "Connect your Meta account to unlock deep analytics."}</p>
       </div>
     );
   }
@@ -361,7 +370,7 @@ function DeepInsightsPanel({ data, loading }) {
 
   const accountCards = [
     { label: "28-Day Reach", value: (account.reach_28d || 0).toLocaleString(), icon: <Eye className="w-5 h-5" />, trend: trends.direction?.reach },
-    { label: "28-Day Impressions", value: (account.impressions_28d || 0).toLocaleString(), icon: <TrendingUp className="w-5 h-5" />, trend: trends.direction?.impressions },
+    { label: "28-Day Views", value: account.views_28d == null ? "—" : account.views_28d.toLocaleString(), icon: <TrendingUp className="w-5 h-5" />, trend: trends.direction?.views },
     { label: "Profile Views (7d)", value: (account.profileViews_7d || 0).toLocaleString(), icon: <Users className="w-5 h-5" />, trend: trends.direction?.profileViews },
     { label: "Website Clicks (7d)", value: (account.websiteClicks_7d || 0).toLocaleString(), icon: <Globe className="w-5 h-5" />, trend: trends.direction?.websiteClicks },
   ];

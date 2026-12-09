@@ -109,6 +109,7 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
           format: selectedPlatforms.includes("instagram") ? "instagram_caption" : "facebook_post",
           style: "engaging",
           audience: "general",
+          accountId: activeAccount.id,
         }),
       });
       const data = await res.json().catch(() => ({}));

@@ -315,6 +315,7 @@ function normalizeResearch(keyword, raw, topicSnapshot) {
 }
 
 function fmtNum(n) {
+  if (n == null) return "unmeasured";
   if (!n) return "0";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -499,6 +500,11 @@ function buildWhyItMatters(entry, keyword, queryTerms) {
 
 function describeEngagement(entry) {
   const metrics = entry.metrics || {};
+  // Search-result and fallback items carry no measured engagement — say so
+  // rather than letting the model read "0 likes" (or an invented number).
+  if (entry.metricsMeasured === false || Object.values(metrics).every((v) => v == null)) {
+    return "engagement not measured";
+  }
   if (entry.platform === "youtube") {
     return `${fmtNum(metrics.views)} views and ${fmtNum(metrics.likes)} likes`;
   }

@@ -6,7 +6,7 @@ import {
   checkAndPublishPending,
 } from "@/lib/meta/scheduler";
 import { validatePublishPayload } from "@/lib/meta/publisher";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const runCheck = searchParams.get("check") === "true";
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
 
     if (runCheck) {
       // This publishes to live accounts, so it is gated the same way as the
@@ -47,6 +47,9 @@ export async function GET(req) {
 
     const auth = requireSession(req);
     if (auth.response) return auth.response;
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     const posts = await getScheduledPosts(accountId);
     return NextResponse.json({ ok: true, posts });
@@ -70,7 +73,10 @@ export async function POST(req) {
 
   try {
     const { caption, platforms, mediaUrl, scheduledAt, accountId } = await req.json().catch(() => ({}));
-    const acctId = resolveAccountId(accountId);
+    const acctId = parseAccountId(accountId);
+    if (!acctId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     // Same rules /api/meta/publish enforces — a post that cannot be published
     // must not be accepted into the queue, where it would only fail later.
@@ -125,7 +131,10 @@ export async function DELETE(req) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id") || "";
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     if (!id) {
       return NextResponse.json({ ok: false, error: "Scheduled post ID is required" }, { status: 400 });

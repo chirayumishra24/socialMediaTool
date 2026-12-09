@@ -31,7 +31,7 @@ export async function POST(request) {
     } = body;
     const cleanKeyword = String(keyword || "").trim();
 
-    if (!cleanKeyword) return NextResponse.json({ error: "Missing keyword" }, { status: 400 });
+    if (!cleanKeyword) return NextResponse.json({ ok: false, error: "Missing keyword" }, { status: 400 });
 
     // Step 1: Crawl platforms in parallel
     const crawlTasks = [];
@@ -59,6 +59,7 @@ export async function POST(request) {
     const research = await runResearch(cleanKeyword, { location, language, platformData: filteredPlatformData, depth });
 
     return NextResponse.json({
+      ok: true,
       research,
       platformData: filteredPlatformData,
       topKeywords,
@@ -71,7 +72,7 @@ export async function POST(request) {
     });
   } catch (error) {
     console.error("Research API error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
 }
 

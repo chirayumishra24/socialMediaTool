@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { publishToMultiplePlatforms, validatePublishPayload } from "@/lib/meta/publisher";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,10 @@ export async function POST(req) {
 
   try {
     const { caption, platforms, mediaUrl, accountId } = await req.json().catch(() => ({}));
-    const acctId = resolveAccountId(accountId);
+    const acctId = parseAccountId(accountId);
+    if (!acctId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     const invalid = validatePublishPayload({ caption, platforms, mediaUrl });
     if (invalid) {

@@ -23,7 +23,7 @@ function normalizePermalink(value) {
   }
 }
 
-export async function getInstagramSyncConfig(accountId = "skillizee") {
+export async function getInstagramSyncConfig(accountId) {
   try {
     const accessToken = await getValidAccessToken(accountId);
     const instagramAccountId = await getInstagramAccountId(accountId);
@@ -51,7 +51,7 @@ export async function getInstagramSyncConfig(accountId = "skillizee") {
   }
 }
 
-export async function graphRequest(path, params = {}, accountId = "skillizee") {
+export async function graphRequest(path, params = {}, accountId) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -93,13 +93,13 @@ export async function graphRequest(path, params = {}, accountId = "skillizee") {
   return payload;
 }
 
-async function getMediaDetails(mediaId, accountId = "skillizee") {
+async function getMediaDetails(mediaId, accountId) {
   return graphRequest(`/${mediaId}`, {
     fields: "id,caption,comments_count,like_count,media_product_type,media_type,permalink,timestamp",
   }, accountId);
 }
 
-async function findMediaByPermalink(publishedUrl, accountId = "skillizee") {
+async function findMediaByPermalink(publishedUrl, accountId) {
   const config = await getInstagramSyncConfig(accountId);
   const targetPermalink = normalizePermalink(publishedUrl);
 
@@ -133,7 +133,7 @@ function readInsightMetric(insights = [], metricName) {
   return typeof metric.value === "number" ? metric.value : Number(metric.value) || 0;
 }
 
-async function getMediaInsights(mediaId, accountId = "skillizee") {
+async function getMediaInsights(mediaId, accountId) {
   for (const metrics of INSIGHT_METRIC_ATTEMPTS) {
     try {
       const payload = await graphRequest(`/${mediaId}/insights`, {
@@ -148,7 +148,7 @@ async function getMediaInsights(mediaId, accountId = "skillizee") {
   return [];
 }
 
-export async function getInstagramSyncStatus(accountId = "skillizee") {
+export async function getInstagramSyncStatus(accountId) {
   const config = await getInstagramSyncConfig(accountId);
   return {
     ready: config.ready,
@@ -156,7 +156,7 @@ export async function getInstagramSyncStatus(accountId = "skillizee") {
   };
 }
 
-export async function syncInstagramPost({ publishedUrl = "", postId = "", accountId = "skillizee" } = {}) {
+export async function syncInstagramPost({ publishedUrl = "", postId = "", accountId } = {}) {
   const normalizedUrl = normalizePermalink(publishedUrl);
   const normalizedPostId = String(postId || "").trim();
 
@@ -211,7 +211,7 @@ export async function syncInstagramPost({ publishedUrl = "", postId = "", accoun
   };
 }
 
-export async function fetchInstagramProfileFromMeta(username, accountId = "skillizee") {
+export async function fetchInstagramProfileFromMeta(username, accountId) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -272,10 +272,13 @@ export async function fetchInstagramProfileFromMeta(username, accountId = "skill
       contentType,
       likes,
       comments,
-      views: likes * 12 + comments * 5, // Estimated organic reach calculation
-      saves: Math.round(likes * 0.15),
-      shares: Math.round(likes * 0.08),
-      reach: likes * 12,
+      // The media list carries likes and comments only. Views, reach, saves and
+      // shares need per-post insights (fetchDeepPostInsights); null = not
+      // measured here. Never estimate them from likes — they reach AI prompts.
+      views: null,
+      saves: null,
+      shares: null,
+      reach: null,
       timestamp: p.timestamp || null,
       thumbnail,
       url: p.permalink || "",

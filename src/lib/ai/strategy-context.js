@@ -6,6 +6,8 @@
  * and exposes digest helpers for compact prompt injection.
  */
 
+import { assertAccountId } from "../accounts";
+
 // ─── In-memory store (survives across API calls within the same process) ────
 
 let _activeStrategies = {};
@@ -13,7 +15,8 @@ let _activeCalendars = {};
 
 // ─── Getters / Setters ─────────────────────────────────────────
 
-export function setActiveStrategy(strategy, accountId = "skillizee") {
+export function setActiveStrategy(strategy, accountId) {
+  assertAccountId(accountId, "setActiveStrategy");
   if (!strategy) {
     delete _activeStrategies[accountId];
   } else {
@@ -21,11 +24,13 @@ export function setActiveStrategy(strategy, accountId = "skillizee") {
   }
 }
 
-export function getActiveStrategy(accountId = "skillizee") {
+export function getActiveStrategy(accountId) {
+  assertAccountId(accountId, "getActiveStrategy");
   return _activeStrategies[accountId] || null;
 }
 
-export function setActiveCalendar(calendar, accountId = "skillizee") {
+export function setActiveCalendar(calendar, accountId) {
+  assertAccountId(accountId, "setActiveCalendar");
   if (!calendar) {
     delete _activeCalendars[accountId];
   } else {
@@ -33,7 +38,8 @@ export function setActiveCalendar(calendar, accountId = "skillizee") {
   }
 }
 
-export function getActiveCalendar(accountId = "skillizee") {
+export function getActiveCalendar(accountId) {
+  assertAccountId(accountId, "getActiveCalendar");
   return _activeCalendars[accountId] || null;
 }
 

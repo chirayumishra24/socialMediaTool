@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchFacebookPagePosts } from "@/lib/meta/facebook";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,10 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const pageId = searchParams.get("pageId") || "";
     const limit = parseInt(searchParams.get("limit") || "12", 10);
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     const posts = await fetchFacebookPagePosts(pageId || undefined, limit, accountId);
 

@@ -10,7 +10,7 @@ import { buildGraphUrl, checkRateLimit, trackApiCall } from "./meta-config";
 
 // ─── Helper: Facebook Graph Request ────────────────────────────
 
-async function fbGraphRequest(path, params = {}, usePageToken = true, accountId = "skillizee") {
+async function fbGraphRequest(path, params = {}, usePageToken = true, accountId) {
   const rateCheck = checkRateLimit("facebook", accountId);
   if (!rateCheck.allowed) {
     throw new Error(
@@ -58,7 +58,7 @@ async function fbGraphRequest(path, params = {}, usePageToken = true, accountId 
 /**
  * Fetch Facebook Page profile information.
  */
-export async function fetchFacebookPageProfile(pageId, accountId = "skillizee") {
+export async function fetchFacebookPageProfile(pageId, accountId) {
   const id = pageId || (await getFacebookPageCredentials(accountId)).pageId;
 
   const data = await fbGraphRequest(`/${id}`, {
@@ -102,7 +102,7 @@ export async function fetchFacebookPageProfile(pageId, accountId = "skillizee") 
 /**
  * Fetch recent Facebook Page posts with engagement metrics.
  */
-export async function fetchFacebookPagePosts(pageId, limit = 12, accountId = "skillizee") {
+export async function fetchFacebookPagePosts(pageId, limit = 12, accountId) {
   const id = pageId || (await getFacebookPageCredentials(accountId)).pageId;
 
   const data = await fbGraphRequest(`/${id}/posts`, {
@@ -168,7 +168,7 @@ export async function fetchFacebookPagePosts(pageId, limit = 12, accountId = "sk
  * @param {"day"|"week"|"days_28"} period
  * @param {string[]} metrics - Optional override; defaults to common engagement metrics.
  */
-export async function getPageInsights(pageId, period = "week", metrics, accountId = "skillizee") {
+export async function getPageInsights(pageId, period = "week", metrics, accountId) {
   const id = pageId || (await getFacebookPageCredentials(accountId)).pageId;
 
   const defaultMetrics = [
@@ -211,7 +211,7 @@ export async function getPageInsights(pageId, period = "week", metrics, accountI
 /**
  * Fetch insights for a specific Facebook post.
  */
-export async function getPostInsights(postId, accountId = "skillizee") {
+export async function getPostInsights(postId, accountId) {
   const metrics = [
     "post_impressions",
     "post_impressions_unique",

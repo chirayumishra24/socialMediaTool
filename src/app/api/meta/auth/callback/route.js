@@ -27,7 +27,7 @@ export async function GET(req) {
 
   // Determine the dashboard URL to redirect back to
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const acct = `&account=${encodeURIComponent(accountId)}`;
+  const acct = accountId ? `&account=${encodeURIComponent(accountId)}` : "";
 
   const redirect = (query) => {
     const res = NextResponse.redirect(`${baseUrl}?${query}`);
@@ -36,6 +36,10 @@ export async function GET(req) {
   };
   const fail = (message) =>
     redirect(`meta_auth=error${acct}&message=${encodeURIComponent(message)}`);
+
+  if (!accountId) {
+    return fail("Connection request did not name a known account. Start again from Meta Channel Setup.");
+  }
 
   // User denied permission
   if (error) {

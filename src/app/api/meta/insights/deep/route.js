@@ -22,14 +22,17 @@ import {
   computeTrends,
   buildSnapshotFromInsights,
 } from "@/lib/meta/analytics-store";
-import { resolveAccountId } from "@/lib/accounts";
+import { parseAccountId } from "@/lib/accounts";
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const period = searchParams.get("period") || "days_28";
     const postsLimit = Math.min(Number(searchParams.get("postsLimit")) || 50, 50);
-    const accountId = resolveAccountId(searchParams.get("accountId"));
+    const accountId = parseAccountId(searchParams.get("accountId"));
+    if (!accountId) {
+      return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
 
     // Fetch everything in parallel
     const [accountInsights, demographics, postsWithInsights] = await Promise.all([
@@ -52,14 +55,23 @@ export async function GET(request) {
 
     // Build and save snapshot
     const snapshot = buildSnapshotFromInsights(accountInsights, postsWithInsights, demographics);
-    await saveAnalyticsSnapshot(snapshot).catch(() => {});
+    const storageWarnings = [];
+    await saveAnalyticsSnapshot(snapshot, accountId).catch((err) => {
+      console.error(`[Deep Insights API] [${accountId}] Firestore save failed:`, err.message);
+      storageWarnings.push(`snapshot not saved: ${err.message}`);
+    });
 
     // Compute trends
-    const recentSnapshots = await getRecentSnapshots(4);
+    const recentSnapshots = await getRecentSnapshots(4, accountId).catch((err) => {
+      console.error(`[Deep Insights API] [${accountId}] Firestore read failed:`, err.message);
+      storageWarnings.push(`trend history unavailable: ${err.message}`);
+      return [];
+    });
     const trends = computeTrends(recentSnapshots);
 
     return NextResponse.json({
-      success: true,
+      ok: true,
+      accountId,
       accountInsights,
       demographics: demographics?.available ? demographics : null,
       posts: postsWithInsights,
@@ -70,13 +82,14 @@ export async function GET(request) {
         period,
         postsAnalyzed: postsWithInsights.length,
         snapshotsAvailable: recentSnapshots.length,
+        storageWarnings,
         fetchedAt: new Date().toISOString(),
       },
     });
   } catch (err) {
     console.error("[Deep Insights API] Error:", err);
     return NextResponse.json(
-      { success: false, error: err.message },
+      { ok: false, error: err.message },
       { status: err.metaTokenExpired ? 401 : 500 }
     );
   }
