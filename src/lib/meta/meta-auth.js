@@ -510,14 +510,33 @@ export async function getConnectionStatus(accountId) {
   const daysUntilExpiry = expiresAt ? Math.floor((expiresAt - now) / (1000 * 60 * 60 * 24)) : null;
 
   let tokenHealth = "healthy";
+  let tokenError = "";
   if (expiresAt && expiresAt <= now) tokenHealth = "expired";
   else if (daysUntilExpiry !== null && daysUntilExpiry <= 7) tokenHealth = "expiring_soon";
 
+  // Static env tokens carry no expiresAt; verify against Meta so an expired
+  // env token doesn't masquerade as "Connected" and hide the Reconnect button.
+  const activeToken = stored?.accessToken || config.accessToken;
+  if (tokenHealth !== "expired" && activeToken && !expiresAt) {
+    try {
+      const probeUrl = buildGraphUrl("/me", { fields: "id", access_token: activeToken }, undefined, accountId);
+      const probeRes = await fetch(probeUrl, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+      const probeData = await probeRes.json().catch(() => ({}));
+      if (probeData?.error?.code === 190 || probeData?.error?.type === "OAuthException") {
+        tokenHealth = "expired";
+        tokenError = probeData.error.message || "Access token expired";
+      }
+    } catch {
+      // Network/timeout — keep status optimistic rather than failing the settings page.
+    }
+  }
+
   return {
     connected: true,
-    configured: true,
+    configured: ready,
     accountId,
     tokenHealth,
+    tokenError: tokenError || undefined,
     daysUntilExpiry,
     expiresAt: expiresAt?.toISOString() || null,
     user: stored?.user || null,

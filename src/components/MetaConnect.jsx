@@ -292,31 +292,44 @@ export default function MetaConnect({ onStatusChange }) {
           {status.tokenHealth === "expired" && (
             <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
-              <p className="text-xs text-rose-700">
-                Token has expired. Click <strong>Reconnect</strong> to refresh your connection.
-              </p>
+              <div className="text-xs text-rose-700 space-y-1">
+                <p>
+                  Token has expired. Click <strong>Reconnect</strong> to refresh your connection.
+                </p>
+                {status.tokenError && <p className="text-[11px] opacity-85">{status.tokenError}</p>}
+              </div>
             </div>
           )}
 
           {/* Actions */}
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             {status.tokenHealth === "expired" ? (
               <button
                 onClick={handleConnect}
-                disabled={connecting}
+                disabled={connecting || !status?.appConfigured}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 transition-all cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${connecting ? "animate-spin" : ""}`} />
                 Reconnect
               </button>
             ) : (
-              <button
-                onClick={fetchStatus}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs hover:bg-slate-200 transition-all cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Refresh Status
-              </button>
+              <>
+                <button
+                  onClick={fetchStatus}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs hover:bg-slate-200 transition-all cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh Status
+                </button>
+                <button
+                  onClick={handleConnect}
+                  disabled={connecting || !status?.appConfigured}
+                  className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-50 text-blue-600 font-bold text-xs hover:bg-blue-100 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  {connecting ? "Connecting..." : "Reconnect"}
+                </button>
+              </>
             )}
 
             <button
