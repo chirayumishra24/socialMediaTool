@@ -73,11 +73,12 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, error: "Username is required" }, { status: 400, headers: corsHeaders });
     }
 
-    const cleanUsername = username.toLowerCase().trim();
+    const cleanUsername = username.toLowerCase().trim().replace(/^@/, "");
     writeDebugLog(`Cleaned username: "${cleanUsername}"`);
 
     // Try fetching from official Meta API if credentials are ready
     let metaFailureReason = "";
+    let metaTokenExpired = false;
     try {
       const syncStatus = await getInstagramSyncStatus(accountId);
       if (syncStatus.ready) {
@@ -93,6 +94,7 @@ export async function POST(req) {
     } catch (metaErr) {
       writeDebugLog(`Meta Graph API lookup skipped/failed: ${metaErr.message}`);
       metaFailureReason = metaErr.message;
+      metaTokenExpired = Boolean(metaErr?.metaTokenExpired);
     }
 
     // Since cache missed and Meta API couldn't resolve it, return manual input/extension sync fallback response
@@ -113,6 +115,7 @@ export async function POST(req) {
       },
       posts: [],
       needsManualInput: true,
+      metaTokenExpired,
       dataSource: "none",
       // Every number above is a zero placeholder, not a measurement. Callers
       // must not generate a strategy from this payload — see the guard in

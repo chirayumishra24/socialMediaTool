@@ -153,7 +153,7 @@ export default function InstagramAnalyzer() {
     const handleCacheUpdate = () => {
       console.log("[IG Analyzer] Received skilizee_cache_updated event");
       const cacheStr = localStorage.getItem(`${activeAccount.storagePrefix}_ig_sync_cache`);
-      const cleanUser = username.toLowerCase().trim();
+      const cleanUser = username.toLowerCase().trim().replace(/^@/, "");
       if (cacheStr && cleanUser) {
         try {
           const cache = JSON.parse(cacheStr);
@@ -190,7 +190,7 @@ export default function InstagramAnalyzer() {
 
   // ─── Scrape Handler (Client-side extension cache lookup + Meta API fallback) ───
   const handleScrape = useCallback(async () => {
-    const cleanUser = username.toLowerCase().trim();
+    const cleanUser = username.toLowerCase().trim().replace(/^@/, "");
     if (!cleanUser) {
       console.warn("[IG Analyzer] Username is empty");
       return;
@@ -232,7 +232,13 @@ export default function InstagramAnalyzer() {
         if (data) {
           setProfileData(ensureAnalytics(data));
         } else if (serverData.needsManualInput) {
-          setError(`No cached extension data or connected Meta account found for @${cleanUser}.`);
+          if (serverData.metaTokenExpired) {
+            setError(`Meta access token expired for ${activeAccount.name}. Reconnect in Settings → Meta Connect, sync via the Chrome Extension, or enter stats manually.`);
+          } else if (serverData.reason) {
+            setError(`Could not fetch @${cleanUser} (${serverData.reason}). Sync via the Chrome Extension or enter stats manually.`);
+          } else {
+            setError(`No cached extension data or connected Meta account found for @${cleanUser}.`);
+          }
           setManualMode(true);
           setManualProfile((prev) => ({ ...prev, username: cleanUser }));
         } else {
@@ -248,7 +254,7 @@ export default function InstagramAnalyzer() {
       setScraping(false);
       console.log("[IG Analyzer] Scrape process finished");
     }
-  }, [username, activeAccount.id, activeAccount.storagePrefix]);
+  }, [username, activeAccount.id, activeAccount.name, activeAccount.storagePrefix]);
 
   // ─── Manual Submit Handler ──────────────────────────────
   const handleManualSubmit = useCallback(async () => {
