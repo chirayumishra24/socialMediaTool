@@ -6,6 +6,7 @@ import {
   weeklyInteractions,
   hashtagLift,
   bestPublishDay,
+  summarizeFollowerSeries,
 } from "../src/lib/post-metrics.js";
 
 const post = (likes, comments, contentType, timestamp, hashtags = []) => ({ likes, comments, contentType, timestamp, hashtags });
@@ -73,4 +74,24 @@ test("bestPublishDay needs enough posts on a day", () => {
   // Mon: Mar 2 (110) + Mar 9 (20, 100); Tue has a single post.
   assert.deepEqual(bestPublishDay(POSTS, 2), { day: "Mon", posts: 3, avgInteractions: 230 / 3 });
   assert.equal(bestPublishDay(POSTS, 4), null);
+});
+
+test("summarizeFollowerSeries computes weekly/monthly growth and daily follower trajectory", () => {
+  const days = Array.from({ length: 10 }, (_, i) => ({
+    value: i < 3 ? 2 : 1, // first 3 days = +6, last 7 days = +7 -> total +13
+    endTime: `2026-12-0${i + 1}T08:00:00+0000`,
+  }));
+  const res = summarizeFollowerSeries(1013, days);
+  assert.equal(res.currentFollowers, 1013);
+  assert.equal(res.monthlyGrowth, 13);
+  assert.equal(res.weeklyGrowth, 7);
+  assert.equal(res.monthlyStartFollowers, 1000);
+  assert.equal(res.weeklyStartFollowers, 1006);
+  assert.equal(res.series[0].followers, 1002);
+  assert.equal(res.series[res.series.length - 1].followers, 1013);
+
+  const empty = summarizeFollowerSeries(500, []);
+  assert.equal(empty.weeklyGrowth, null);
+  assert.equal(empty.monthlyGrowth, null);
+  assert.deepEqual(empty.series, []);
 });

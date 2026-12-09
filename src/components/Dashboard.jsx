@@ -29,6 +29,9 @@ import {
   Flame,
   CheckCircle2,
   RefreshCw,
+  MapPin,
+  Globe,
+  UserPlus,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -43,7 +46,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { summarizePosts, rankPosts, weeklyInteractions, hashtagLift, bestPublishDay, interactionsOf } from "@/lib/post-metrics";
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
-import { formatCacheAge } from "@/lib/meta-cache";
+import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import {
   useContentHistory,
   usePerformanceInsights,
@@ -66,6 +69,15 @@ const TAG_COLORS = [
 
 const NO_POSTS = [];
 const fmtInt = (n) => (n == null ? "—" : Math.round(n).toLocaleString());
+const fmtSigned = (n) => {
+  if (n == null) return "—";
+  const rounded = Math.round(n);
+  return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString()}`;
+};
+const fmtPct = (n) => {
+  if (n == null) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+};
 
 function MeasuredChip() {
   return (
@@ -89,6 +101,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const savedStrategies = useSavedStrategies(activeAccount.storagePrefix);
 
   const [weeksShown, setWeeksShown] = useState(4);
+  const [followerWindow, setFollowerWindow] = useState("month"); // "week" | "month"
 
   const statusQuery = useCachedMeta({
     accountId: activeAccount.id,
@@ -122,13 +135,38 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     },
   });
 
+  const overviewQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: "overview",
+    ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    fetcher: async (force, signal) => {
+      const qs = force ? "&refresh=true" : "";
+      const res = await fetch(`/api/meta/insights/overview?accountId=${activeAccount.id}${qs}`, { signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Overview failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d && d.ok !== false && d.connected),
+  });
+
   const metaStatus = statusQuery.data;
   const statusIsCurrent = Boolean(metaStatus);
   const liveData = liveQuery.data;
   const liveLoading = liveQuery.loading;
+  const overview = overviewQuery.data?.connected ? overviewQuery.data : null;
   const posts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
-  const followers = liveData?.profile?.followers || null;
-  const handle = liveData?.profile?.username || activeAccount.defaultUsername;
+  const followers = overview?.followers ?? liveData?.profile?.followers ?? null;
+  const handle = overview?.username || liveData?.profile?.username || activeAccount.defaultUsername;
+  const fg = overview?.followerGrowth || null;
+  const weekMetrics = overview?.windows?.week || {};
+  const monthMetrics = overview?.windows?.month || {};
+  const followerSeriesAll = fg?.series || [];
+  const followerChartData = useMemo(
+    () => (followerWindow === "week" ? followerSeriesAll.slice(-7) : followerSeriesAll),
+    [followerSeriesAll, followerWindow]
+  );
+  const isRefreshingAny = liveQuery.refreshing || overviewQuery.refreshing;
+  const lastSyncedAt = liveQuery.fetchedAt || overviewQuery.fetchedAt;
 
   // Everything below is derived from measured likes, comments, formats,
   // timestamps and hashtags (src/lib/post-metrics.js) — no padding, no samples.
@@ -143,9 +181,6 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     : liveQuery.error ||
       liveData?.reason ||
       "No posts were returned for this account.";
-  const windowLabel = summary.postCount
-    ? `last ${summary.postCount} posts${summary.since ? ` since ${new Date(summary.since).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}`
-    : null;
 
   return (
     <div className="flex flex-col gap-8 w-full animate-fade-in pb-12">
@@ -192,31 +227,65 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
       {/* ─── ROW 1: EXECUTIVE KPI SUMMARY (4 CARDS) ────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         
-        {/* KPI 1: Interactions on recent posts (measured) */}
+        {/* KPI 1: Follower Count & Weekly / Monthly Growth */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Heart className="w-5 h-5" />
+              <UserPlus className="w-5 h-5" />
             </div>
             <MeasuredChip />
           </div>
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Interactions on Recent Posts
+              Followers &amp; Growth
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                {summary.postCount ? fmtInt(summary.totalInteractions) : "—"}
+                {fmtInt(followers)}
               </h3>
-              <span className="text-xs font-semibold text-slate-400">likes + comments</span>
+              <span className="text-xs font-semibold text-slate-400">@{handle}</span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-              {windowLabel ? `From your ${windowLabel}` : noPostsReason}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold mt-2">
+              <span className="text-emerald-600 dark:text-emerald-400">
+                7d: {fmtSigned(fg?.weeklyGrowth)} {fg?.weeklyGrowthPct != null ? `(${fmtPct(fg.weeklyGrowthPct)})` : ""}
+              </span>
+              <span className="text-indigo-600 dark:text-indigo-400">
+                28d: {fmtSigned(fg?.monthlyGrowth)} {fg?.monthlyGrowthPct != null ? `(${fmtPct(fg.monthlyGrowthPct)})` : ""}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* KPI 2: Engagement rate per post (measured) */}
+        {/* KPI 2: Content Views (Weekly & Monthly) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between">
+            <div className="w-10 h-10 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+              <Eye className="w-5 h-5" />
+            </div>
+            <MeasuredChip />
+          </div>
+          <div>
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+              Content Views (7d / 28d)
+            </p>
+            <div className="flex items-baseline gap-2 mt-1">
+              <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                {fmtInt(monthMetrics.views)}
+              </h3>
+              <span className="text-xs font-semibold text-slate-400">monthly (28d)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold mt-2">
+              <span className="text-purple-600 dark:text-purple-400">
+                Weekly (7d): {fmtInt(weekMetrics.views)}
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium">
+                {weekMetrics.views != null ? `${fmtInt(weekMetrics.views / 7)}/day avg` : "Loading Meta insights…"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 3: Reach & Engagement Rate */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
@@ -226,49 +295,28 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Engagement Rate per Post
+              Reach &amp; Engagement
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
                 {summary.engagementRate == null ? "—" : `${summary.engagementRate.toFixed(2)}%`}
               </h3>
-              <span className="text-xs font-semibold text-slate-400">of {followers ? fmtInt(followers) : "—"} followers</span>
+              <span className="text-xs font-semibold text-slate-400">
+                {summary.postCount ? `${fmtInt(summary.totalInteractions)} post interactions` : "per post"}
+              </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-              {summary.postCount
-                ? `${fmtInt(summary.totalLikes)} likes • ${fmtInt(summary.totalComments)} comments`
-                : noPostsReason}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold mt-2">
+              <span className="text-rose-600 dark:text-rose-400">
+                Reach 7d: {fmtInt(weekMetrics.reach)}
+              </span>
+              <span className="text-slate-600 dark:text-slate-300">
+                28d: {fmtInt(monthMetrics.reach)}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* KPI 3: AI Pipeline Velocity */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 text-[11px] font-black">
-              Active Agents
-            </span>
-          </div>
-          <div>
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              AI Pipeline Health
-            </p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                {(stats?.totalResearch || 0) + (stats?.totalScripts || 0)}
-              </h3>
-              <span className="text-xs font-semibold text-slate-400">assets generated</span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-              {stats?.approved || 0} approved scripts • {savedStrategies?.length || 0} strategy packs
-            </p>
-          </div>
-        </div>
-
-        {/* KPI 4: Best format by average interactions (measured) */}
+        {/* KPI 4: Profile Actions & Best Format */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -278,18 +326,237 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Best Performing Format
+              Profile Visits &amp; Best Format
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight truncate">
                 {summary.topFormat ? summary.topFormat.label : "—"}
               </h3>
+              {summary.topFormat && (
+                <span className="text-xs font-semibold text-slate-400">
+                  ({fmtInt(summary.topFormat.avgInteractions)} avg)
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-              {summary.topFormat
-                ? `${fmtInt(summary.topFormat.avgInteractions)} avg interactions over ${summary.topFormat.count} posts (all posts: ${fmtInt(summary.avgInteractions)})`
-                : noPostsReason}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-2">
+              Profile visits: <span className="font-bold text-slate-700 dark:text-slate-200">{fmtInt(weekMetrics.profileViews)}</span> (7d) ·{" "}
+              <span className="font-bold text-slate-700 dark:text-slate-200">{fmtInt(monthMetrics.profileViews)}</span> (28d)
             </p>
+          </div>
+        </div>
+
+      </div>
+
+      {/* ─── ROW 1.5: FOLLOWER GROWTH & WEEKLY vs MONTHLY SNAPSHOT ─────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        {/* LEFT: Daily Follower Count & Net Growth Trajectory (7 Cols) */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  Follower Count &amp; Net Growth
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                Daily measured follower trajectory from Meta Insights ({followerWindow === "week" ? "last 7 days" : "last 28 days"})
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button
+                  onClick={() => setFollowerWindow("week")}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    followerWindow === "week"
+                      ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-300 shadow-sm"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  Weekly (7D)
+                </button>
+                <button
+                  onClick={() => setFollowerWindow("month")}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    followerWindow === "month"
+                      ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-300 shadow-sm"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  Monthly (28D)
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  statusQuery.refresh();
+                  liveQuery.refresh();
+                  overviewQuery.refresh();
+                }}
+                disabled={isRefreshingAny}
+                title={lastSyncedAt ? `Last synced ${formatCacheAge(lastSyncedAt)}` : "Sync from Meta"}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAny ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">
+                  {isRefreshingAny ? "Syncing" : lastSyncedAt ? formatCacheAge(lastSyncedAt) : "Sync"}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="h-56 w-full relative">
+            {followerChartData.length === 0 && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center text-center px-6">
+                <p className="text-xs font-bold text-slate-400 bg-white/90 dark:bg-slate-900/90 px-4 py-2 rounded-xl">
+                  {overviewQuery.loading ? "Loading follower insights from Meta…" : overviewQuery.error || "Daily follower time-series unavailable for this account."}
+                </p>
+              </div>
+            )}
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={200}>
+              <AreaChart data={followerChartData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="followersGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" opacity={0.6} />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  minTickGap={16}
+                  tick={{ fontSize: 11, fontWeight: 700, fill: "#94A3B8" }}
+                />
+                <YAxis
+                  domain={["dataMin - 2", "dataMax + 2"]}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 10, fontWeight: 600, fill: "#94A3B8" }}
+                  tickFormatter={(v) => Math.round(v).toLocaleString()}
+                />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const pt = payload[0].payload;
+                      return (
+                        <div className="bg-slate-900/95 text-white p-3 rounded-2xl shadow-xl border border-slate-800 text-xs space-y-1">
+                          <p className="font-black text-slate-300">{pt.label}</p>
+                          <p className="font-bold text-emerald-400">
+                            Followers: {fmtInt(pt.followers)}
+                          </p>
+                          <p className="font-bold text-slate-200">
+                            Daily Net Change: {fmtSigned(pt.gained)}
+                          </p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="followers"
+                  stroke="#10B981"
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#followersGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+            <div>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                {followerWindow === "week" ? "7d Start" : "28d Start"}
+              </p>
+              <p className="text-sm font-black text-slate-700 dark:text-slate-200 mt-0.5">
+                {fmtInt(followerWindow === "week" ? fg?.weeklyStartFollowers : fg?.monthlyStartFollowers)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                {followerWindow === "week" ? "Weekly Net" : "Monthly Net"}
+              </p>
+              <p className="text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                {fmtSigned(followerWindow === "week" ? fg?.weeklyGrowth : fg?.monthlyGrowth)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Growth Rate</p>
+              <p className="text-sm font-black text-indigo-600 dark:text-indigo-400 mt-0.5">
+                {fmtPct(followerWindow === "week" ? fg?.weeklyGrowthPct : fg?.monthlyGrowthPct)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Weekly vs Monthly Account Scorecard & Format Mix (5 Cols) */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                Weekly vs Monthly Performance
+              </h3>
+            </div>
+            <MeasuredChip />
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            <div className="grid grid-cols-3 py-2 text-[10px] font-black text-slate-400 uppercase tracking-wider">
+              <span>Metric</span>
+              <span className="text-right">Weekly (7d)</span>
+              <span className="text-right">Monthly (28d)</span>
+            </div>
+            {[
+              ["Views", fmtInt(weekMetrics.views), fmtInt(monthMetrics.views)],
+              ["Reach", fmtInt(weekMetrics.reach), fmtInt(monthMetrics.reach)],
+              ["Follower Growth", fmtSigned(fg?.weeklyGrowth), fmtSigned(fg?.monthlyGrowth)],
+              ["Profile Visits", fmtInt(weekMetrics.profileViews), fmtInt(monthMetrics.profileViews)],
+              ["Accounts Engaged", fmtInt(weekMetrics.accountsEngaged), fmtInt(monthMetrics.accountsEngaged)],
+              ["Interactions", fmtInt(weekMetrics.totalInteractions), fmtInt(monthMetrics.totalInteractions)],
+            ].map(([label, wk, mo]) => (
+              <div key={label} className="grid grid-cols-3 py-2.5 items-center font-bold">
+                <span className="text-slate-600 dark:text-slate-300">{label}</span>
+                <span className="text-right font-mono text-indigo-600 dark:text-indigo-400">{wk}</span>
+                <span className="text-right font-mono text-slate-900 dark:text-white">{mo}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* 28d High-Intent Actions + Content Format Mix */}
+          <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                <p className="text-[9px] font-black text-slate-400 uppercase">28d Saves</p>
+                <p className="text-sm font-black text-slate-800 dark:text-white mt-0.5">{fmtInt(monthMetrics.saves)}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                <p className="text-[9px] font-black text-slate-400 uppercase">28d Shares</p>
+                <p className="text-sm font-black text-slate-800 dark:text-white mt-0.5">{fmtInt(monthMetrics.shares)}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                <p className="text-[9px] font-black text-slate-400 uppercase">Link Clicks</p>
+                <p className="text-sm font-black text-slate-800 dark:text-white mt-0.5">{fmtInt(monthMetrics.websiteClicks)}</p>
+              </div>
+            </div>
+
+            {summary.postCount > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {summary.byFormat.map((f) => (
+                  <span
+                    key={f.key}
+                    className="px-2.5 py-1 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold"
+                  >
+                    {f.label}: {f.count} ({fmtInt(f.avgInteractions)} avg)
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -341,14 +608,15 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 onClick={() => {
                   statusQuery.refresh();
                   liveQuery.refresh();
+                  overviewQuery.refresh();
                 }}
-                disabled={liveQuery.refreshing}
-                title={liveQuery.fetchedAt ? `Last synced ${formatCacheAge(liveQuery.fetchedAt)}` : "Refresh from Meta"}
+                disabled={isRefreshingAny}
+                title={lastSyncedAt ? `Last synced ${formatCacheAge(lastSyncedAt)}` : "Refresh from Meta"}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${liveQuery.refreshing ? "animate-spin" : ""}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAny ? "animate-spin" : ""}`} />
                 <span className="hidden sm:inline">
-                  {liveQuery.refreshing ? "Syncing" : liveQuery.fetchedAt ? formatCacheAge(liveQuery.fetchedAt) : "Sync"}
+                  {isRefreshingAny ? "Syncing" : lastSyncedAt ? formatCacheAge(lastSyncedAt) : "Sync"}
                 </span>
               </button>
             </div>
@@ -361,7 +629,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 <p className="text-xs font-bold text-slate-400 bg-white/90 dark:bg-slate-900/90 px-4 py-2 rounded-xl">{noPostsReason}</p>
               </div>
             )}
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
               <AreaChart data={weekly} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="reelsGrad" x1="0" y1="0" x2="0" y2="1">
@@ -611,26 +879,81 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
         </div>
 
-        {/* RIGHT: Audience demographics live in Analytics → Deep Insights */}
+        {/* RIGHT: Audience Demographics (Measured Highlights + Link to Deep Insights) */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
-              Audience Demographics
-            </h3>
-          </div>
-          <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-6">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium max-w-xs leading-relaxed">
-              Follower age, gender, city and country come from Meta audience insights, which are loaded on demand to protect the hourly API quota.
-            </p>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                Audience Demographics
+              </h3>
+            </div>
             <button
               onClick={() => onNavigate("analytics")}
-              className="px-4 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 transition-all cursor-pointer flex items-center gap-1.5"
+              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
             >
-              <span>Open Analytics → Deep Insights</span>
+              <span>Deep Insights</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {overview?.demographics ? (
+            <div className="space-y-4">
+              {overview.demographics.topCities?.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                    <MapPin className="w-3 h-3" /> Top Cities
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {overview.demographics.topCities.map((c) => (
+                      <div key={c.name} className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate pr-2">{c.name}</span>
+                        <span className="font-mono font-black text-indigo-600 dark:text-indigo-400">{fmtInt(c.count)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {overview.demographics.topAgeGender?.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                    <Globe className="w-3 h-3" /> Top Segments (Age · Gender)
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {overview.demographics.topAgeGender.map((seg) => (
+                      <span
+                        key={seg.name}
+                        className="px-2.5 py-1 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 text-[11px] font-bold"
+                      >
+                        {seg.name.replace(".", " · ")}: {fmtInt(seg.count)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
+                <span>AI Pipeline: {(stats?.totalResearch || 0) + (stats?.totalScripts || 0)} generated · {stats?.approved || 0} approved</span>
+                <span className="font-bold text-slate-700 dark:text-slate-300">{overview?.mediaCount ? `${fmtInt(overview.mediaCount)} total posts` : ""}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-6">
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium max-w-xs leading-relaxed">
+                {overviewQuery.loading
+                  ? "Loading audience demographics from Meta…"
+                  : "Follower age, gender, city and country appear once Meta demographic breakdowns are available (100+ followers)."}
+              </p>
+              <button
+                onClick={() => onNavigate("analytics")}
+                className="px-4 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <span>Open Analytics → Deep Insights</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
       </div>

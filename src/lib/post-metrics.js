@@ -135,3 +135,66 @@ export function bestPublishDay(posts = [], minPosts = 2) {
     .sort((a, b) => b.avgInteractions - a.avgInteractions);
   return ranked[0] || null;
 }
+
+/**
+ * Reconstruct weekly (7d) and monthly (28d) follower growth + daily follower
+ * count trajectory from Meta's `follower_count` daily net-change series and
+ * current `followers_count`. Returns nulls rather than placeholders when missing.
+ */
+export function summarizeFollowerSeries(currentFollowers, dailySeries = []) {
+  const current = typeof currentFollowers === "number" && currentFollowers >= 0 ? currentFollowers : null;
+  const sorted = (Array.isArray(dailySeries) ? dailySeries : [])
+    .filter((d) => d && (d.value !== undefined || d.endTime))
+    .slice()
+    .sort((a, b) => Date.parse(a.endTime || 0) - Date.parse(b.endTime || 0));
+
+  if (sorted.length === 0) {
+    return {
+      currentFollowers: current,
+      weeklyGrowth: null,
+      weeklyGrowthPct: null,
+      monthlyGrowth: null,
+      monthlyGrowthPct: null,
+      weeklyStartFollowers: null,
+      monthlyStartFollowers: null,
+      daysCovered: 0,
+      series: [],
+    };
+  }
+
+  const last28 = sorted.slice(-28);
+  const last7 = last28.slice(-7);
+  const weeklyGrowth = last7.reduce((s, d) => s + (Number(d.value) || 0), 0);
+  const monthlyGrowth = last28.reduce((s, d) => s + (Number(d.value) || 0), 0);
+
+  const weeklyStartFollowers = current != null ? Math.max(0, current - weeklyGrowth) : null;
+  const monthlyStartFollowers = current != null ? Math.max(0, current - monthlyGrowth) : null;
+  const weeklyGrowthPct = weeklyStartFollowers > 0 ? (weeklyGrowth / weeklyStartFollowers) * 100 : null;
+  const monthlyGrowthPct = monthlyStartFollowers > 0 ? (monthlyGrowth / monthlyStartFollowers) * 100 : null;
+
+  let running = monthlyStartFollowers;
+  const series = last28.map((d) => {
+    const gained = Number(d.value) || 0;
+    if (running != null) running += gained;
+    return {
+      date: d.endTime || null,
+      label: d.endTime
+        ? new Date(d.endTime).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+        : "",
+      gained,
+      followers: running,
+    };
+  });
+
+  return {
+    currentFollowers: current,
+    weeklyGrowth,
+    weeklyGrowthPct,
+    monthlyGrowth,
+    monthlyGrowthPct,
+    weeklyStartFollowers,
+    monthlyStartFollowers,
+    daysCovered: last28.length,
+    series,
+  };
+}

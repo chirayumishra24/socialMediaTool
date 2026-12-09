@@ -13,6 +13,7 @@
 import { graphRequest, getInstagramSyncConfig } from "./instagram";
 import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 import { getFacebookPageCredentials } from "./meta-auth";
+import { summarizeFollowerSeries } from "../post-metrics";
 
 // ─── Concurrency ───────────────────────────────────────────────
 
@@ -100,6 +101,9 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
   }
 
   const results = {};
+  const windowDays = period === "day" ? 1 : period === "week" ? 7 : 28;
+  const until = Math.floor(Date.now() / 1000);
+  const since = until - windowDays * 86400;
 
   // Group 1: Time-series reach metric
   try {
@@ -127,11 +131,11 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
     console.warn(`[Deep Insights] Reach time-series failed:`, err.message);
   }
 
-  // Follower count (Meta Graph API requires period=day)
+  // Follower count (Meta Graph API requires period=day and since/until for >2 days)
   try {
     const payload = await graphRequest(
       `/${config.instagramAccountId}/insights`,
-      { metric: "follower_count", period: "day" },
+      { metric: "follower_count", period: "day", since, until },
       accountId
     );
 
@@ -153,14 +157,13 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
     console.warn(`[Deep Insights] Follower count time-series skipped:`, err.message);
   }
 
-  // Group 2: Total value metrics. Each is an independent request, so issue them
-  // together rather than one after another.
-  await Promise.all(TOTAL_VALUE_METRIC_CONFIGS.map(async ({ metric, period: metricPeriod }) => {
+  // Group 2: Total value metrics. Graph v22 requires period=day + since/until
+  // when metric_type=total_value (period=week/days_28 fails with #100).
+  await Promise.all(TOTAL_VALUE_METRIC_CONFIGS.map(async ({ metric }) => {
     try {
-      const effectivePeriod = (period === "days_28" && metricPeriod === "day") ? "day" : (period || metricPeriod);
       const payload = await graphRequest(
         `/${config.instagramAccountId}/insights`,
-        { metric, period: effectivePeriod, metric_type: "total_value" },
+        { metric, period: "day", metric_type: "total_value", since, until },
         accountId
       );
 
@@ -170,7 +173,7 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
           value: totalVal,
           title: entry.title || entry.name,
           description: entry.description || "",
-          period: entry.period || effectivePeriod,
+          period: period || "days_28",
         };
       }
     } catch {
@@ -179,6 +182,122 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
   }));
 
   return results;
+}
+
+async function fetchTotalValueMetric(igId, metric, since, until, accountId) {
+  try {
+    const payload = await graphRequest(
+      `/${igId}/insights`,
+      { metric, period: "day", metric_type: "total_value", since, until },
+      accountId
+    );
+    const val = payload?.data?.[0]?.total_value?.value;
+    return typeof val === "number" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lightweight dashboard overview: current follower count, 7d/28d follower
+ * growth + daily trajectory, 7d/28d views/reach/engagement/profile visits,
+ * 28d saves/shares/website clicks, and audience demographic highlights.
+ */
+export async function fetchDashboardOverview(accountId) {
+  const config = await getInstagramSyncConfig(accountId);
+  if (!config.ready) {
+    throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
+  }
+
+  const igId = config.instagramAccountId;
+  const until = Math.floor(Date.now() / 1000);
+  const since7 = until - 7 * 86400;
+  const since28 = until - 28 * 86400;
+
+  const [
+    profile,
+    followerSeriesRes,
+    views7,
+    views28,
+    reach7,
+    reach28,
+    engaged7,
+    engaged28,
+    interactions7,
+    interactions28,
+    profileViews7,
+    profileViews28,
+    saves28,
+    shares28,
+    websiteClicks28,
+    demographics,
+  ] = await Promise.all([
+    graphRequest(`/${igId}`, { fields: "username,followers_count,follows_count,media_count" }, accountId),
+    graphRequest(`/${igId}/insights`, { metric: "follower_count", period: "day", since: since28, until }, accountId).catch(() => null),
+    fetchTotalValueMetric(igId, "views", since7, until, accountId),
+    fetchTotalValueMetric(igId, "views", since28, until, accountId),
+    fetchTotalValueMetric(igId, "reach", since7, until, accountId),
+    fetchTotalValueMetric(igId, "reach", since28, until, accountId),
+    fetchTotalValueMetric(igId, "accounts_engaged", since7, until, accountId),
+    fetchTotalValueMetric(igId, "accounts_engaged", since28, until, accountId),
+    fetchTotalValueMetric(igId, "total_interactions", since7, until, accountId),
+    fetchTotalValueMetric(igId, "total_interactions", since28, until, accountId),
+    fetchTotalValueMetric(igId, "profile_views", since7, until, accountId),
+    fetchTotalValueMetric(igId, "profile_views", since28, until, accountId),
+    fetchTotalValueMetric(igId, "saves", since28, until, accountId),
+    fetchTotalValueMetric(igId, "shares", since28, until, accountId),
+    fetchTotalValueMetric(igId, "website_clicks", since28, until, accountId),
+    fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
+  ]);
+
+  const rawFollowerValues = (followerSeriesRes?.data?.[0]?.values || []).map((v) => ({
+    value: v.value ?? 0,
+    endTime: v.end_time || null,
+  }));
+  const currentFollowers = typeof profile?.followers_count === "number" ? profile.followers_count : null;
+  const followerGrowth = summarizeFollowerSeries(currentFollowers, rawFollowerValues);
+
+  const topEntries = (map, limit = 4) =>
+    Object.entries(map || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([name, count]) => ({ name, count }));
+
+  return {
+    connected: true,
+    username: profile?.username || "",
+    followers: currentFollowers,
+    following: typeof profile?.follows_count === "number" ? profile.follows_count : null,
+    mediaCount: typeof profile?.media_count === "number" ? profile.media_count : null,
+    followerGrowth,
+    windows: {
+      week: {
+        views: views7,
+        reach: reach7,
+        accountsEngaged: engaged7,
+        totalInteractions: interactions7,
+        profileViews: profileViews7,
+      },
+      month: {
+        views: views28,
+        reach: reach28,
+        accountsEngaged: engaged28,
+        totalInteractions: interactions28,
+        profileViews: profileViews28,
+        saves: saves28,
+        shares: shares28,
+        websiteClicks: websiteClicks28,
+      },
+    },
+    demographics: demographics?.available
+      ? {
+          topCities: topEntries(demographics.city, 4),
+          topCountries: topEntries(demographics.country, 4),
+          topAgeGender: topEntries(demographics.genderAge, 4),
+        }
+      : null,
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 /**
