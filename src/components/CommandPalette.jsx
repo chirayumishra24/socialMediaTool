@@ -77,7 +77,7 @@ export default function CommandPalette({ isOpen, onClose, onSelectTab, onQuickAc
       },
       {
         id: "nav-instagram",
-        title: "Audit Instagram Profile (@skillizee.io)",
+        title: "Audit Instagram Profile",
         category: "Tools",
         icon: Camera,
         shortcut: "A I",

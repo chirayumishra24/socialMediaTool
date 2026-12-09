@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUsers, getUserByEmail, saveUser, deleteUser } from "@/lib/db";
+import { getUsers, getUserByEmail, saveUser, deleteUser, isProtectedAdmin } from "@/lib/db";
 import { toPublicUser } from "@/lib/auth/core";
 import { requireSession } from "@/lib/auth/session";
 
@@ -25,7 +25,7 @@ export async function GET(req) {
     const auth = await requireAdmin(req);
     if (auth.response) return auth.response;
 
-    const users = (await getUsers()).map(toPublicUser);
+    const users = (await getUsers()).map((u) => ({ ...toPublicUser(u), protected: isProtectedAdmin(u.email) }));
     return NextResponse.json({ ok: true, users });
   } catch (error) {
     console.error("Admin Users GET error:", error);
@@ -50,6 +50,12 @@ export async function POST(req) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    if (isProtectedAdmin(normalizedEmail) && !makeAdmin) {
+      return NextResponse.json(
+        { ok: false, error: "This is a protected administrator account and must stay an admin." },
+        { status: 400 }
+      );
+    }
     const existing = await getUserByEmail(normalizedEmail);
     if (!existing && !password) {
       return NextResponse.json({ ok: false, error: "Password is required for a new user" }, { status: 400 });

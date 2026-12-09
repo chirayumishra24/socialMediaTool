@@ -25,7 +25,7 @@ export async function GET(req) {
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error.message || "Failed to check Meta status" },
+      { ok: false, error: error.message || "Failed to check Meta status" },
       { status: 500 }
     );
   }

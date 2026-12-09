@@ -81,17 +81,18 @@ ${postTable}
 - Most Used Hashtags: ${topHashtags || "None found"}
 
 ═══ PROFILE CONTEXT (USER-PROVIDED) ═══
+Fields marked NOT PROVIDED were left blank. Do not assume a value for them;
+work from the measured profile data above instead, and say so where it matters.
 
-- Age: ${ctx.age || "Not specified"}
-- Role: ${ctx.role || "Founder"}
-- Content Niche: ${ctx.niche || "Education / EdTech"}
-- Target Audience: ${ctx.audience || "Students, parents, educators"}
-- Other Platforms: ${ctx.otherPlatforms || "None specified"}
-- Goals:
-  1. ${ctx.goal1 || "Grow followers in my niche"}
-  2. ${ctx.goal2 || "Drive leads for my service/product"}
-  3. ${ctx.goal3 || "Grow my community/newsletter"}
-  4. ${ctx.goal4 || "Build a personal brand"}
+- Account owner age: ${ctx.age || "NOT PROVIDED"}
+- Role: ${ctx.role || "NOT PROVIDED"}
+- Content Niche: ${ctx.niche || "NOT PROVIDED"}
+- Target Audience: ${ctx.audience || "NOT PROVIDED"}
+- Other Platforms: ${ctx.otherPlatforms || "NOT PROVIDED"}
+- Goals: ${
+  [ctx.goal1, ctx.goal2, ctx.goal3, ctx.goal4].filter((g) => g && String(g).trim()).map((g, i) => `\n  ${i + 1}. ${g}`).join("")
+  || "NOT PROVIDED — base priorities on the measured gaps in the data above and state that the goals were inferred."
+}
 
 ═══ YOUR TASK ═══
 

@@ -38,7 +38,7 @@ export async function GET(req) {
     return res;
   } catch (error) {
     return NextResponse.json(
-      { error: error.message || "Failed to generate OAuth URL" },
+      { ok: false, error: error.message || "Failed to generate OAuth URL" },
       { status: 500 }
     );
   }
@@ -61,7 +61,7 @@ export async function POST(req) {
 
     if (!code || typeof code !== "string") {
       return NextResponse.json(
-        { error: "Authorization code is required" },
+        { ok: false, error: "Authorization code is required" },
         { status: 400 }
       );
     }
@@ -82,7 +82,7 @@ export async function POST(req) {
   } catch (error) {
     const message = error.message || "OAuth flow failed";
     console.error("[Meta Auth API] POST error:", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 
@@ -103,7 +103,7 @@ export async function DELETE(req) {
     return NextResponse.json({ ok: true, message: "Meta account disconnected" });
   } catch (error) {
     return NextResponse.json(
-      { error: error.message || "Failed to disconnect" },
+      { ok: false, error: error.message || "Failed to disconnect" },
       { status: 500 }
     );
   }

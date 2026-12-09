@@ -36,6 +36,8 @@ import {
 import { useToast } from "@/components/ui/Toast";
 import { useContentHistory, saveStrategy, setClientActiveCalendar, getClientActiveStrategy, checkStrategyCalendarAlignment } from "@/lib/storage";
 import { useAccount } from "@/lib/AccountContext";
+import { useEscapeKey } from "@/lib/useEscapeKey";
+import { clickableProps } from "@/lib/a11y";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -103,6 +105,12 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
   const [selectedMetaPost, setSelectedMetaPost] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [editingEntry, setEditingEntry] = useState(null);
+  // Escape closes the topmost open modal.
+  useEscapeKey(Boolean(editingEntry || selectedEntry || selectedMetaPost), () => {
+    if (editingEntry) setEditingEntry(null);
+    else if (selectedMetaPost) { setSelectedMetaPost(null); setConfirmDeleteId(null); }
+    else setSelectedEntry(null);
+  });
   const [scheduleLoading, setScheduleLoading] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(null);
   const [savedToast, setSavedToast] = useState(false);
@@ -780,7 +788,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
 
       {/* ═══ Entry Detail / Edit Modal ═══ */}
       {selectedEntry && !editingEntry && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setSelectedEntry(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setSelectedEntry(null)}>
           <div
             className="bg-white rounded-[2rem] max-w-lg w-full shadow-2xl p-6 space-y-5 max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
@@ -930,7 +938,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
 
       {/* ═══ Scheduled Meta Post Detail & Delete Modal ═══ */}
       {selectedMetaPost && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6"
           onClick={() => setSelectedMetaPost(null)}
         >
@@ -1106,7 +1114,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
 
       {/* ═══ Edit Modal ═══ */}
       {editingEntry && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setEditingEntry(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setEditingEntry(null)}>
           <div
             className="bg-white rounded-[2rem] max-w-lg w-full shadow-2xl p-6 space-y-4 max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
@@ -1264,7 +1272,7 @@ function CalendarEntryChip({ item, onClickAi, onClickMeta, onClickOther, onDelet
 
     return (
       <div
-        onClick={onClickAi}
+        {...clickableProps(onClickAi)}
         className={`p-1.5 rounded-lg border text-[9px] font-bold ${colorClass} cursor-pointer hover:shadow-md transition-all group/ai relative`}
         title={`${item.format}: ${item.title}`}
       >
@@ -1293,7 +1301,7 @@ function CalendarEntryChip({ item, onClickAi, onClickMeta, onClickOther, onDelet
 
   return (
     <div
-      onClick={isMeta ? onClickMeta : onClickOther}
+      {...clickableProps(isMeta ? onClickMeta : onClickOther)}
       className={`p-1.5 rounded-lg border text-[9px] font-bold ${badgeColor} cursor-pointer hover:shadow-sm transition-all group/chip relative`}
       title={`${item.title} (${item.status})`}
     >
@@ -1330,7 +1338,7 @@ function WeeklyEntryCard({ item, onClickAi, onClickMeta, onClickOther, onDeleteM
 
     return (
       <div
-        onClick={onClickAi}
+        {...clickableProps(onClickAi)}
         className="rounded-2xl border border-border bg-white p-3 cursor-pointer hover:shadow-lg transition-all group"
       >
         <div className="flex items-center gap-2 mb-2">
@@ -1353,7 +1361,7 @@ function WeeklyEntryCard({ item, onClickAi, onClickMeta, onClickOther, onDeleteM
 
   return (
     <div
-      onClick={isMeta ? onClickMeta : onClickOther}
+      {...clickableProps(isMeta ? onClickMeta : onClickOther)}
       className="rounded-2xl border border-border bg-white p-3 cursor-pointer hover:shadow-sm transition-all group/wcard relative"
     >
       <div className="flex items-start justify-between gap-1">

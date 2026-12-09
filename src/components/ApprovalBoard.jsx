@@ -60,6 +60,7 @@ import {
 } from "@/lib/storage";
 import { useAccount } from "@/lib/AccountContext";
 import { useToast } from "@/components/ui/Toast";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 
 const STAGES = [
   { id: "pending", label: "Pending Review", shortLabel: "Pending", icon: Clock, color: "text-warning", bg: "bg-warning/5", accent: "bg-warning" },
@@ -95,6 +96,8 @@ export default function ApprovalBoard({ onPublishPost }) {
 
   const [previewItem, setPreviewItem] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+  // Same rule as the backdrop: never discard an edit in progress.
+  useEscapeKey(Boolean(previewItem) && !isEditing, () => setPreviewItem(null));
   const [editBody, setEditBody] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -657,7 +660,7 @@ export default function ApprovalBoard({ onPublishPost }) {
       </div>
 
       {previewItem && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 animate-fade-in">
           <div className="absolute inset-0 bg-txt/60 backdrop-blur-md" onClick={() => !isEditing && setPreviewItem(null)} />
 
           <div className="relative w-full max-w-[92vw] 2xl:max-w-[1480px] bg-white rounded-[2.5rem] shadow-[0_40px_80px_-15px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in flex flex-col max-h-[92vh] border border-white/20">

@@ -21,7 +21,7 @@ export async function GET(req) {
     const validPeriods = ["day", "week", "days_28"];
     if (!validPeriods.includes(period)) {
       return NextResponse.json(
-        { error: `Invalid period. Use: ${validPeriods.join(", ")}` },
+        { ok: false, error: `Invalid period. Use: ${validPeriods.join(", ")}` },
         { status: 400 }
       );
     }
@@ -36,6 +36,6 @@ export async function GET(req) {
   } catch (error) {
     const message = error.message || "Failed to fetch unified metrics";
     console.error("[Unified Insights API]", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

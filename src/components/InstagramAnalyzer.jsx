@@ -33,11 +33,44 @@ import { saveAnalysis, useAnalysisHistory, setClientActiveStrategy, getClientAct
 import { useAccount } from "@/lib/AccountContext";
 import { useToast } from "@/components/ui/Toast";
 
+/** Blank manual-entry profile for an account — only its own handle and name prefilled. */
+function manualProfileFor(account) {
+  return {
+    username: account.defaultUsername || "",
+    fullName: account.name || "",
+    bio: "",
+    followers: "",
+    following: "",
+    postCount: "",
+    externalUrl: "",
+    category: "",
+  };
+}
+
+/**
+ * Strategy context for an account. Only the configured brand audience is
+ * prefilled; everything else is left for the user, and the strategy prompt
+ * labels blanks as NOT PROVIDED rather than assuming them.
+ */
+function contextFor(account) {
+  return {
+    age: "",
+    role: "",
+    niche: "",
+    audience: account.brand?.audience || "",
+    otherPlatforms: "",
+    goal1: "",
+    goal2: "",
+    goal3: "",
+    goal4: "",
+  };
+}
+
 export default function InstagramAnalyzer() {
   const toast = useToast();
   const { activeAccount } = useAccount();
   // ─── State ──────────────────────────────────────────────
-  const [username, setUsername] = useState(activeAccount.defaultUsername || "skillizee.io");
+  const [username, setUsername] = useState(activeAccount.defaultUsername);
   const [scraping, setScraping] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [profileData, setProfileData] = useState(null);
@@ -105,32 +138,15 @@ export default function InstagramAnalyzer() {
   };
 
   // Manual profile input
-  const [manualProfile, setManualProfile] = useState({
-    username: "skillizee.io",
-    fullName: "Skillizee",
-    bio: "",
-    followers: "",
-    following: "",
-    postCount: "",
-    externalUrl: "",
-    category: "Education",
-  });
+  const [manualProfile, setManualProfile] = useState(() => manualProfileFor(activeAccount));
   const [manualPosts, setManualPosts] = useState([
     { caption: "", contentType: "Reel / Video", likes: "", comments: "", views: "", date: "" },
   ]);
 
   // Profile context for AI
-  const [context, setContext] = useState({
-    age: "22",
-    role: "Founder",
-    niche: "Education / EdTech / AI",
-    audience: "Students, parents, educators, startup founders",
-    otherPlatforms: "YouTube, LinkedIn, Website",
-    goal1: "Grow followers in education niche",
-    goal2: "Drive leads for Skillizee platform",
-    goal3: "Build community around education innovation",
-    goal4: "Establish personal brand as edtech founder",
-  });
+  // Sent to the strategy AI as user-provided fact, so it starts from what the
+  // account actually has configured — never another account's goals.
+  const [context, setContext] = useState(() => contextFor(activeAccount));
 
   // Listen for real-time Chrome Extension sync events
   useEffect(() => {
@@ -177,7 +193,9 @@ export default function InstagramAnalyzer() {
     setUsername(activeAccount.defaultUsername);
     setProfileData(null);
     setStrategy(null);
-  }, [activeAccount.defaultUsername]);
+    setManualProfile(manualProfileFor(activeAccount));
+    setContext(contextFor(activeAccount));
+  }, [activeAccount]);
 
   // ─── Scrape Handler (Client-side extension cache lookup + Meta API fallback) ───
   const handleScrape = useCallback(async () => {
@@ -369,7 +387,7 @@ export default function InstagramAnalyzer() {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="skillizee.io"
+              placeholder={activeAccount.defaultUsername}
               className="w-full pl-9 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               onKeyDown={(e) => e.key === "Enter" && handleScrape()}
             />
@@ -418,15 +436,15 @@ export default function InstagramAnalyzer() {
 
           {contextOpen && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 p-4 bg-slate-50 rounded-2xl border border-slate-100 animate-fade-in">
-              <ContextField label="Age" value={context.age} onChange={(v) => setContext((c) => ({ ...c, age: v }))} />
-              <ContextField label="Role" value={context.role} onChange={(v) => setContext((c) => ({ ...c, role: v }))} />
-              <ContextField label="Content Niche" value={context.niche} onChange={(v) => setContext((c) => ({ ...c, niche: v }))} />
-              <ContextField label="Target Audience" value={context.audience} onChange={(v) => setContext((c) => ({ ...c, audience: v }))} />
-              <ContextField label="Other Platforms" value={context.otherPlatforms} onChange={(v) => setContext((c) => ({ ...c, otherPlatforms: v }))} />
-              <ContextField label="Goal 1" value={context.goal1} onChange={(v) => setContext((c) => ({ ...c, goal1: v }))} />
-              <ContextField label="Goal 2" value={context.goal2} onChange={(v) => setContext((c) => ({ ...c, goal2: v }))} />
-              <ContextField label="Goal 3" value={context.goal3} onChange={(v) => setContext((c) => ({ ...c, goal3: v }))} />
-              <ContextField label="Goal 4" value={context.goal4} onChange={(v) => setContext((c) => ({ ...c, goal4: v }))} />
+              <ContextField label="Age" value={context.age} onChange={(v) => setContext((c) => ({ ...c, age: v }))} placeholder="Optional" />
+              <ContextField label="Role" value={context.role} onChange={(v) => setContext((c) => ({ ...c, role: v }))} placeholder="e.g. Brand team, Founder" />
+              <ContextField label="Content Niche" value={context.niche} onChange={(v) => setContext((c) => ({ ...c, niche: v }))} placeholder="e.g. Career skills for teens" />
+              <ContextField label="Target Audience" value={context.audience} onChange={(v) => setContext((c) => ({ ...c, audience: v }))} placeholder="Who should these posts reach?" />
+              <ContextField label="Other Platforms" value={context.otherPlatforms} onChange={(v) => setContext((c) => ({ ...c, otherPlatforms: v }))} placeholder="e.g. YouTube, LinkedIn" />
+              <ContextField label="Goal 1" value={context.goal1} onChange={(v) => setContext((c) => ({ ...c, goal1: v }))} placeholder="e.g. Grow followers" />
+              <ContextField label="Goal 2" value={context.goal2} onChange={(v) => setContext((c) => ({ ...c, goal2: v }))} placeholder="Optional" />
+              <ContextField label="Goal 3" value={context.goal3} onChange={(v) => setContext((c) => ({ ...c, goal3: v }))} placeholder="Optional" />
+              <ContextField label="Goal 4" value={context.goal4} onChange={(v) => setContext((c) => ({ ...c, goal4: v }))} placeholder="Optional" />
             </div>
           )}
         </div>
@@ -462,7 +480,7 @@ export default function InstagramAnalyzer() {
             <ContextField label="Followers" value={manualProfile.followers} onChange={(v) => setManualProfile((p) => ({ ...p, followers: v }))} placeholder="e.g. 5200" />
             <ContextField label="Following" value={manualProfile.following} onChange={(v) => setManualProfile((p) => ({ ...p, following: v }))} placeholder="e.g. 340" />
             <ContextField label="Total Posts" value={manualProfile.postCount} onChange={(v) => setManualProfile((p) => ({ ...p, postCount: v }))} placeholder="e.g. 85" />
-            <ContextField label="Category" value={manualProfile.category} onChange={(v) => setManualProfile((p) => ({ ...p, category: v }))} />
+            <ContextField label="Category" value={manualProfile.category} onChange={(v) => setManualProfile((p) => ({ ...p, category: v }))} placeholder="e.g. Education" />
           </div>
           <div className="mb-6">
             <label className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-1 block">Bio</label>

@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Search, MonitorPlay, Camera, Hash, MessageSquare, Newspaper, Eye, Heart, ExternalLink, Zap, TrendingUp, Bell, ArrowRight } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { clickableProps } from "@/lib/a11y";
 
 const PLATFORMS = [
   { id: "youtube", label: "YouTube", icon: MonitorPlay, color: "bg-red-500/15 text-red-400 border-red-500/20" },
@@ -143,7 +144,7 @@ export default function DiscoverHub({ onStartResearch }) {
               const pm = PLATFORMS.find((p) => p.id === item.platform) || { icon: Newspaper, label: item.platform, color: "" };
               const isExpanded = expanded === (item.id || i);
               return (
-                <div key={item.id || i} onClick={() => setExpanded(isExpanded ? null : (item.id || i))}
+                <div key={item.id || i} {...clickableProps(() => setExpanded(isExpanded ? null : (item.id || i)))} aria-expanded={isExpanded}
                   className={`p-5 rounded-3xl bg-bg-card border border-border hover:border-primary/30 transition-all cursor-pointer group shadow-sm hover:shadow-md ${i < 2 ? "border-primary/10 bg-primary/[0.01]" : ""}`}>
                   <div className="flex gap-4">
                     <div className="shrink-0 flex flex-col items-center gap-2 pt-1">

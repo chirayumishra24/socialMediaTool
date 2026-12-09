@@ -23,6 +23,6 @@ export async function GET(req) {
   } catch (error) {
     const message = error.message || "Failed to fetch Facebook posts";
     console.error("[Facebook Posts API]", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

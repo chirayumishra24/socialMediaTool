@@ -191,12 +191,11 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
           accountId: activeAccount.id,
         }),
       });
-      const data = await res.json();
-      if (data.script) {
-        setEditableScript(data.script);
-        setResult((prev) => ({ ...prev, script: data.script }));
-        toast.ai("Script Refined", `Applied: "${modifier}"`);
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.script) throw new Error(data.error || "No script came back. Your draft is unchanged.");
+      setEditableScript(data.script);
+      setResult((prev) => ({ ...prev, script: data.script }));
+      toast.ai("Script Refined", `Applied: "${modifier}"`);
     } catch (e) {
       toast.error("Refine Failed", e.message);
     } finally {
@@ -540,10 +539,8 @@ export default function ContentStudio({ researchContext, onSchedulePost, onSendT
           {tab === "preview" && (
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-6 md:p-8 shadow-sm">
               <SocialPreview
-                scriptText={editableScript || result.script}
+                script={editableScript || result.script}
                 format={format}
-                authorName="Skillizee"
-                authorHandle="@skillizee.io"
               />
             </div>
           )}

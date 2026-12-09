@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { useAccount } from "@/lib/AccountContext";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 import { getAccountById } from "@/lib/accounts";
 
 export default function MetaConnect({ onStatusChange }) {
@@ -27,16 +28,20 @@ export default function MetaConnect({ onStatusChange }) {
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
+  useEscapeKey(showDisconnectConfirm, () => setShowDisconnectConfirm(false));
 
   const fetchStatus = useCallback(async () => {
+    const accountId = activeAccount.id;
     try {
-      const res = await fetch(`/api/meta/status?accountId=${activeAccount.id}`);
-      const data = await res.json();
-      setStatus(data);
+      const res = await fetch(`/api/meta/status?accountId=${accountId}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Status check failed (HTTP ${res.status})`);
+      setStatus({ ...data, accountId });
       onStatusChange?.(data);
     } catch (err) {
-      console.error("Failed to fetch Meta status:", err);
-      setStatus({ connected: false, configured: false });
+      console.error(`[MetaConnect] [${accountId}] Status check failed:`, err.message);
+      // Shown as an error, not as "disconnected": we don't know the real state.
+      setStatus({ connected: false, configured: false, accountId, statusError: err.message });
     } finally {
       setLoading(false);
     }
@@ -83,12 +88,11 @@ export default function MetaConnect({ onStatusChange }) {
     setConnecting(true);
     try {
       const res = await fetch(`/api/meta/auth?accountId=${activeAccount.id}`);
-      const data = await res.json();
-      if (data.loginUrl) {
-        window.location.href = data.loginUrl;
-      }
-    } catch {
-      toast.error("Meta Connection Error", "Failed to initiate Meta OAuth. Check API credentials.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.loginUrl) throw new Error(data.error || `Could not start Meta login (HTTP ${res.status}).`);
+      window.location.href = data.loginUrl;
+    } catch (err) {
+      toast.error("Meta Connection Error", err.message);
     } finally {
       setConnecting(false);
     }
@@ -97,18 +101,21 @@ export default function MetaConnect({ onStatusChange }) {
   const handleDisconnect = async () => {
     setDisconnecting(true);
     try {
-      await fetch(`/api/meta/auth?accountId=${activeAccount.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/meta/auth?accountId=${activeAccount.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Disconnect failed (HTTP ${res.status}).`);
       await fetchStatus();
       setShowDisconnectConfirm(false);
-      toast.success("Disconnected", "Meta credentials removed successfully.");
-    } catch {
-      toast.error("Disconnect Failed", "Could not remove Meta account. Try again.");
+      toast.success("Disconnected", `${activeAccount.name}'s Meta credentials were removed.`);
+    } catch (err) {
+      toast.error("Disconnect Failed", `${err.message} The account is still connected.`);
     } finally {
       setDisconnecting(false);
     }
   };
 
-  if (loading) {
+  // A status fetched for the previous account is not this account's status.
+  if (loading || status?.accountId !== activeAccount.id) {
     return (
       <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm">
         <div className="flex items-center gap-3">
@@ -164,8 +171,23 @@ export default function MetaConnect({ onStatusChange }) {
         )}
       </div>
 
+      {status.statusError && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div className="flex gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-rose-800">Couldn&apos;t check the connection</p>
+              <p className="text-xs text-rose-600 mt-1">{status.statusError}</p>
+            </div>
+          </div>
+          <button onClick={fetchStatus} className="text-xs font-bold text-rose-700 hover:underline cursor-pointer shrink-0">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Not Connected State */}
-      {!status?.connected && (
+      {!status.connected && !status.statusError && (
         <div className="space-y-4">
           {!status?.configured && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
@@ -309,7 +331,7 @@ export default function MetaConnect({ onStatusChange }) {
 
           {/* Themed Disconnect Confirmation Modal */}
           {showDisconnectConfirm && (
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setShowDisconnectConfirm(false)}>
+            <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setShowDisconnectConfirm(false)}>
               <div className="bg-white dark:bg-slate-900 rounded-[2rem] max-w-md w-full shadow-2xl p-6 space-y-4 border border-slate-200 dark:border-slate-800 animate-scale-in" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center">

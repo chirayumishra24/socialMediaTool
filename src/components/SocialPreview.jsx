@@ -1,10 +1,12 @@
 "use client";
 
-import { useSettingsSnapshot } from "@/lib/storage";
+import { useAccount } from "@/lib/AccountContext";
 import { Camera, CheckCircle2, Hash, Globe, MonitorPlay, User, MessageCircle, Heart, Send, Bookmark, MoreHorizontal, Share2, Repeat2 } from "lucide-react";
 
 export default function SocialPreview({ format, script, persona }) {
-  const settings = useSettingsSnapshot();
+  // The preview shows the account the post will actually go out from.
+  const { activeAccount } = useAccount();
+  const settings = { schoolName: activeAccount.name, handle: activeAccount.defaultUsername };
 
   const getPreview = () => {
     if (format.includes("instagram_reel") || format.includes("youtube_short")) {
@@ -37,7 +39,7 @@ export default function SocialPreview({ format, script, persona }) {
 
 function InstagramReelPreview({ script, persona, settings }) {
   const safeScript = script || "";
-  const schoolName = settings?.schoolName || "Your School Name";
+  const schoolName = settings.schoolName;
   const lines = safeScript.split("\n").filter(l => l.trim().length > 0 && !l.includes("["));
   const mainCaption = lines[0] || "Director's Insight...";
 
@@ -84,8 +86,8 @@ function InstagramReelPreview({ script, persona, settings }) {
 
 function TwitterThreadPreview({ script, persona, settings }) {
   const safeScript = script || "";
-  const schoolName = settings?.schoolName || "School Name";
-  const handle = schoolName.toLowerCase().replace(/\s+/g, '');
+  const schoolName = settings.schoolName;
+  const handle = settings.handle;
   const tweets = safeScript.split("\n\n").filter(t => t.trim().length > 0 && !t.includes("[")).slice(0, 3);
 
   return (
@@ -126,8 +128,8 @@ function TwitterThreadPreview({ script, persona, settings }) {
 
 function LinkedInPreview({ script, persona, settings }) {
   const safeScript = script || "";
-  const schoolName = settings?.schoolName || "Your Institution";
-  const vision = settings?.schoolVision?.substring(0, 40) || "Shaping the future of education";
+  const schoolName = settings.schoolName;
+  const vision = `@${settings.handle}`;
   const content = safeScript.split("\n\n").filter(c => c.trim().length > 0 && !c.includes("[")).slice(0, 1);
 
   return (
@@ -138,7 +140,7 @@ function LinkedInPreview({ script, persona, settings }) {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-black text-txt truncate">{schoolName}</p>
-          <p className="text-[10px] text-txt-muted font-bold truncate mt-0.5 uppercase tracking-wider">{vision}...</p>
+          <p className="text-[10px] text-txt-muted font-bold truncate mt-0.5 uppercase tracking-wider">{vision}</p>
           <p className="text-[9px] text-txt-muted flex items-center gap-1.5 mt-1 font-bold">2h • <Globe className="w-2.5 h-2.5" /> Public</p>
         </div>
         <button className="text-primary font-black text-xs hover:bg-primary/5 px-3 py-1.5 rounded-lg transition-colors">+ Follow</button>

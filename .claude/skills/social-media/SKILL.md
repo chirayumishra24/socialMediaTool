@@ -401,7 +401,10 @@ Tailwind strings under `ui`, an env prefix under `metaEnvPrefix`, and a
 (`tone`, `audience`, `values`, `avoidWords`; `null` = not configured).
 `/api/generate` reads it server-side from `accountId` and ignores any brand
 sent by the client; `buildBrandContext()` labels missing fields rather than
-letting the model invent them.
+letting the model invent them. Anything the UI shows as the account's identity
+(preview names and handles, placeholders, defaults, suggested hashtags) comes
+from `activeAccount` or that account's measured data — never a hardcoded
+Skillizee string, which is what CCIS users used to see.
 
 **Debug empty analytics.** In order: is `getMetaConfig(accountId).ready` true;
 is the token valid (`getValidAccessToken` throws with code 190 on expiry —

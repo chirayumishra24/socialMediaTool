@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { useAccount } from "@/lib/AccountContext";
+import { hashtagLift } from "@/lib/post-metrics";
 
 const PLATFORM_OPTIONS = [
   { id: "instagram", label: "Instagram", icon: "IG", color: "from-pink-500 via-rose-500 to-purple-600", maxCaption: 2200 },
@@ -82,10 +83,7 @@ async function hostFile(file, accountId) {
   return postJson("/api/media/upload", { action: "finalize", path: signed.path, accountId });
 }
 
-const SUGGESTED_TAGS = [
-  "#skillizee", "#edtech2026", "#studentgrowth", "#schoolleadership",
-  "#educationmatters", "#futureoflearning", "#internships", "#innovativelearning"
-];
+const IDLE_TAGS = { accountId: null, status: "idle", tags: [], error: null };
 
 export default function PostComposer({ onPublished, initialContent = "", prefillDate = "", postToEdit = null }) {
   const toast = useToast();
@@ -105,6 +103,10 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
   const [scheduledTime, setScheduledTime] = useState("10:00");
   const [publishing, setPublishing] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
+  // Hashtag suggestions, measured from this account's own posts. Loaded on
+  // request (it costs Graph API calls) and keyed by account.
+  const [tagSuggest, setTagSuggest] = useState(IDLE_TAGS);
+  const tags = tagSuggest.accountId === activeAccount.id ? tagSuggest : IDLE_TAGS;
   const [previewPlatform, setPreviewPlatform] = useState("instagram");
 
   const cover = mediaItems[0] || null;
@@ -150,6 +152,21 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
   };
 
   const extractHashtags = (text) => text.match(/#[\w]+/g) || [];
+
+  const loadTagSuggestions = async () => {
+    const accountId = activeAccount.id;
+    setTagSuggest({ accountId, status: "loading", tags: [], error: null });
+    try {
+      const data = await postJson("/api/meta/instagram/scrape", { username: activeAccount.defaultUsername, accountId });
+      // Only tags that beat the account's average, on at least two posts.
+      const ranked = hashtagLift(data.posts || [], { limit: 8 })
+        .filter((t) => t.lift >= 1)
+        .map((t) => ({ ...t, tag: t.tag.startsWith("#") ? t.tag : `#${t.tag}` }));
+      setTagSuggest({ accountId, status: "done", tags: ranked, error: null });
+    } catch (err) {
+      setTagSuggest({ accountId, status: "error", tags: [], error: err.message });
+    }
+  };
   const charLimit = Math.min(...selectedPlatforms.map((p) => PLATFORM_OPTIONS.find((o) => o.id === p)?.maxCaption || 2200));
   const progressPercent = Math.min(100, (caption.length / charLimit) * 100);
 
@@ -172,10 +189,9 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.script) {
-        setCaption(data.script);
-        toast.ai("Caption Enhanced", "Added emotional hooks, emojis, and hashtags.");
-      }
+      if (!res.ok || !data.script) throw new Error(data.error || "No caption came back. Your text is unchanged.");
+      setCaption(data.script);
+      toast.ai("Caption Enhanced", "Rewritten in this account's brand voice.");
     } catch (err) {
       console.error("Caption enhancement failed:", err);
       toast.error("Enhancement Failed", err.message);
@@ -411,20 +427,41 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
 
           {/* Hashtag Quick Insertion Cloud */}
           <div className="space-y-2 pt-2">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <Hash className="w-3 h-3 text-indigo-500" /> Recommended Tags:
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {SUGGESTED_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => addTagToCaption(tag)}
-                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-600 dark:text-slate-300 hover:text-indigo-600 border border-slate-200/60 dark:border-slate-700 cursor-pointer transition-all"
-                >
-                  + {tag}
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                <Hash className="w-3 h-3 text-indigo-500" /> Tags that work for @{activeAccount.defaultUsername}
+              </span>
+              <button
+                onClick={loadTagSuggestions}
+                disabled={tags.status === "loading"}
+                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer disabled:opacity-50 flex items-center gap-1"
+              >
+                {tags.status === "loading" && <Loader2 className="w-3 h-3 animate-spin" />}
+                {tags.status === "idle" ? "Suggest from my posts" : "Refresh"}
+              </button>
             </div>
+            {tags.status === "done" && tags.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {tags.tags.map((t) => (
+                  <button
+                    key={t.tag}
+                    onClick={() => addTagToCaption(t.tag)}
+                    title={`${t.posts} posts, ${t.lift.toFixed(1)}× this account's average interactions`}
+                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-600 dark:text-slate-300 hover:text-indigo-600 border border-slate-200/60 dark:border-slate-700 cursor-pointer transition-all"
+                  >
+                    + {t.tag} <span className="text-slate-400 font-semibold">{t.lift.toFixed(1)}×</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {tags.status === "done" && tags.tags.length === 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                No hashtag beats this account&apos;s average yet (each needs at least two posts). Nothing is suggested rather than guessing.
+              </p>
+            )}
+            {tags.status === "error" && (
+              <p className="text-[11px] text-rose-600 dark:text-rose-400">Couldn&apos;t load this account&apos;s posts: {tags.error}</p>
+            )}
           </div>
 
           {/* Character Counter & Hashtag count */}
@@ -730,7 +767,7 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
                     <div>
                       <div className="flex items-center gap-1">
                         <p className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
-                          Skillizee Edu
+                          {activeAccount.name}
                         </p>
                         <span className="w-2.5 h-2.5 rounded-full bg-blue-500 text-[7px] text-white flex items-center justify-center font-bold">✓</span>
                       </div>
@@ -810,15 +847,14 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
                 {/* Profile Header */}
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 p-[1.5px]">
-                    <div className="w-full h-full rounded-full bg-white dark:bg-slate-900 flex items-center justify-center font-black text-[10px] text-indigo-600">
-                      S
+                    <div className={`w-full h-full rounded-full bg-white dark:bg-slate-900 flex items-center justify-center font-black text-[10px] ${activeAccount.ui.brandSuffix}`}>
+                      {activeAccount.logo}
                     </div>
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-[11px] font-bold text-slate-900 dark:text-white leading-none">
-                      skillizee.io
+                      {activeAccount.defaultUsername}
                     </p>
-                    <p className="text-[9px] text-slate-400 font-medium mt-0.5">Sponsored • Education</p>
                   </div>
                 </div>
 
@@ -859,7 +895,7 @@ export default function PostComposer({ onPublished, initialContent = "", prefill
 
                 {/* Caption in Preview */}
                 <div className="text-[11px] text-slate-800 dark:text-slate-200 font-medium leading-relaxed max-h-36 overflow-y-auto custom-scroll pr-1">
-                  <span className="font-bold mr-1.5 text-slate-900 dark:text-white">skillizee.io</span>
+                  <span className="font-bold mr-1.5 text-slate-900 dark:text-white">{activeAccount.defaultUsername}</span>
                   {caption ? caption : "Your live post caption will appear here in real-time..."}
                 </div>
               </div>

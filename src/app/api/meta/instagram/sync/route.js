@@ -16,7 +16,7 @@ export async function POST(req) {
     if (!String(publishedUrl).trim() && !String(postId).trim()) {
       const config = await getInstagramSyncStatus(accountId);
       return NextResponse.json(
-        { error: "Missing publishedUrl or postId", config },
+        { ok: false, error: "Missing publishedUrl or postId", config },
         { status: 400 }
       );
     }

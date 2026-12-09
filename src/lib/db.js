@@ -17,6 +17,11 @@ const LOCAL_DB_PATH = "e:/skilizee/users-db.json";
 // System administrators that cannot be deleted from the admin panel.
 const PROTECTED_ADMINS = ["pa1@skillizee.io", "pa2@skillizee.io"];
 
+/** Protected administrators can't be deleted or demoted, so the tool can never lose all its admins. */
+export function isProtectedAdmin(email) {
+  return PROTECTED_ADMINS.includes(String(email || "").toLowerCase().trim());
+}
+
 /**
  * Optional bootstrap admin from BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD,
  * created only if that email is missing from the store (fresh Firestore, or

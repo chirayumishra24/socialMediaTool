@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { useEscapeKey } from "@/lib/useEscapeKey";
 
 export default function AdminPanel() {
   const toast = useToast();
@@ -11,10 +12,13 @@ export default function AdminPanel() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [confirmDeleteEmail, setConfirmDeleteEmail] = useState(null);
+  useEscapeKey(Boolean(confirmDeleteEmail), () => setConfirmDeleteEmail(null));
 
   // Form states
   const [isEditing, setIsEditing] = useState(false);
   const [email, setEmail] = useState("");
+  // Protected admins (server-flagged) keep their admin rights and roles.
+  const editingProtected = Boolean(users.find((u) => u.email === email.toLowerCase().trim())?.protected);
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [roles, setRoles] = useState({
@@ -133,8 +137,8 @@ export default function AdminPanel() {
   };
 
   const handleDelete = async (deleteEmail) => {
-    if (deleteEmail.toLowerCase() === "pa2@skillizee.io") {
-      toast.error("Action Denied", "Cannot delete primary system administrator!");
+    if (users.find((u) => u.email === deleteEmail)?.protected) {
+      toast.error("Action Denied", "Protected administrator accounts can't be deleted.");
       return;
     }
 
@@ -281,7 +285,7 @@ export default function AdminPanel() {
                       type="checkbox"
                       checked={roles[item.id]}
                       onChange={() => handleRoleChange(item.id)}
-                      disabled={email.toLowerCase() === "pa2@skillizee.io"}
+                      disabled={editingProtected}
                       className="w-4.5 h-4.5 text-[#0F2942] bg-slate-100 border-slate-300 rounded focus:ring-[#0F2942] cursor-pointer"
                     />
                     <span className="text-xs font-bold text-slate-700">{item.label}</span>
@@ -295,7 +299,7 @@ export default function AdminPanel() {
                     type="checkbox"
                     checked={isAdminRole}
                     onChange={() => setIsAdminRole(!isAdminRole)}
-                    disabled={email.toLowerCase() === "pa2@skillizee.io"}
+                    disabled={editingProtected}
                     className="w-4.5 h-4.5 text-[#0F2942] bg-slate-100 border-slate-300 rounded focus:ring-[#0F2942] cursor-pointer"
                   />
                   <span className="text-xs font-black text-[#0F2942] uppercase tracking-wide">Administrator Status</span>
@@ -389,8 +393,9 @@ export default function AdminPanel() {
                           
                           <button
                             onClick={() => setConfirmDeleteEmail(u.email)}
-                            disabled={u.email.toLowerCase() === "pa2@skillizee.io"}
-                            title={u.email.toLowerCase() === "pa2@skillizee.io" ? "Cannot delete primary admin" : "Delete User"}
+                            disabled={u.protected}
+                            title={u.protected ? "Protected administrator — can't be deleted" : "Delete User"}
+                            aria-label={u.protected ? "Protected administrator" : `Delete ${u.email}`}
                             className="p-2 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-all disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -414,7 +419,7 @@ export default function AdminPanel() {
 
       {/* Themed Delete User Confirmation Modal */}
       {confirmDeleteEmail && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setConfirmDeleteEmail(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6" onClick={() => setConfirmDeleteEmail(null)}>
           <div className="bg-white dark:bg-slate-900 rounded-[2rem] max-w-md w-full shadow-2xl p-6 space-y-4 border border-slate-200 dark:border-slate-800 animate-scale-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center">
