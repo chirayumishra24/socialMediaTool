@@ -16,6 +16,7 @@ import {
   BarChart,
   Bar,
   Cell,
+  LabelList,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -108,17 +109,50 @@ export default function TargetsDashboard() {
     return filteredRows
       .map((r) => {
         const prog = windowMode === "weekly" ? r.weeklyProgress : r.monthlyProgress;
-        if (prog?.targetMin == null) return null;
+        if (prog?.targetMin == null || prog?.pct == null) return null;
+        const labelMetric = r.metricLabel.replace(/FOLLOWERS\s+/i, "Followers ").trim();
         return {
-          name: `${r.brandLabel} ${r.platform === "youtube" ? "YT" : "IG"} · ${r.metricLabel.split(" ")[0]}`,
-          pct: prog.pct ?? 0,
+          name: `${r.brandLabel} ${r.platform === "youtube" ? "YT" : "IG"} · ${labelMetric}`,
+          pct: prog.pct,
+          visualPct: Math.min(prog.pct, 150),
+          valueLabel: `${prog.pct}% (${fmtInt(prog.actual)} / ${prog.targetDisplay})`,
           actual: prog.actual,
           target: prog.targetDisplay,
-          status: prog.status,
+          statusLabel: STATUS_BADGE[prog.status]?.label || prog.status,
           color: STATUS_BADGE[prog.status]?.bar || "#94A3B8",
         };
       })
       .filter(Boolean);
+  }, [filteredRows, windowMode]);
+
+  const brandSummaries = useMemo(() => {
+    const map = new Map();
+    for (const r of filteredRows) {
+      if (!map.has(r.brandKey)) {
+        map.set(r.brandKey, {
+          brandKey: r.brandKey,
+          brandLabel: r.brandLabel,
+          measured: 0,
+          pctSum: 0,
+          achieved: 0,
+          behind: 0,
+          total: 0,
+        });
+      }
+      const b = map.get(r.brandKey);
+      b.total++;
+      const prog = windowMode === "weekly" ? r.weeklyProgress : r.monthlyProgress;
+      if (prog?.pct != null) {
+        b.measured++;
+        b.pctSum += Math.min(prog.pct, 200);
+        if (prog.status === "achieved") b.achieved++;
+        if (prog.status === "behind") b.behind++;
+      }
+    }
+    return Array.from(map.values()).map((b) => ({
+      ...b,
+      avgPct: b.measured > 0 ? Math.round((b.pctSum / b.measured) * 10) / 10 : null,
+    }));
   }, [filteredRows, windowMode]);
 
   const groupedBrands = useMemo(() => {
@@ -294,40 +328,135 @@ export default function TargetsDashboard() {
             </div>
           </div>
 
-          {/* Graphical Attainment Chart */}
-          {chartData.length > 0 && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+          {/* Graphical Attainment Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Clean Horizontal Progress Bars for Measured Metrics */}
+            <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                    Live KPI Attainment ({windowMode === "weekly" ? "Weekly" : "Monthly"})
+                  </h4>
+                  <p className="text-xs text-slate-400 font-medium">
+                    Showing {chartData.length} active measured KPIs vs 100% sheet goal (unlinked brands listed in tables below)
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 text-[10px] font-bold text-slate-500 shrink-0">
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> 100%+ Achieved</span>
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> 70–99% On Track</span>
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> &lt;70% Behind</span>
+                </div>
+              </div>
+
+              {chartData.length > 0 ? (
+                <div
+                  className="w-full min-w-0"
+                  style={{ height: Math.max(200, chartData.length * 46 + 40) }}
+                >
+                  <ResponsiveContainer width="100%" height={Math.max(200, chartData.length * 46 + 40)}>
+                    <BarChart
+                      layout="vertical"
+                      data={chartData}
+                      margin={{ top: 8, right: 130, left: 10, bottom: 8 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
+                      <XAxis
+                        type="number"
+                        domain={[0, 150]}
+                        tick={{ fontSize: 10, fill: "#94a3b8" }}
+                        unit="%"
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={175}
+                        tick={{ fontSize: 11, fontWeight: 700, fill: "#334155" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <ReferenceLine x={100} stroke="#10B981" strokeWidth={2} strokeDasharray="4 4" />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const item = payload[0].payload;
+                          return (
+                            <div className="bg-slate-900 text-white p-3 rounded-2xl shadow-xl border border-slate-800 text-xs space-y-1">
+                              <p className="font-black text-slate-200">{item.name}</p>
+                              <p className="font-bold">
+                                Achieved: <span className="text-emerald-400">{fmtInt(item.actual)}</span> / Target: <span className="text-slate-300">{item.target}</span>
+                              </p>
+                              <p className="text-[11px] font-black" style={{ color: item.color }}>
+                                {item.pct}% · {item.statusLabel}
+                              </p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar dataKey="visualPct" radius={[0, 10, 10, 0]} barSize={24}>
+                        {chartData.map((entry, idx) => (
+                          <Cell key={`t-${idx}`} fill={entry.color} />
+                        ))}
+                        <LabelList
+                          dataKey="valueLabel"
+                          position="right"
+                          style={{ fontSize: 11, fontWeight: 700, fill: "#475569" }}
+                        />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="py-12 text-center text-xs font-bold text-slate-400">
+                  No numeric targets have live channel data in this window yet.
+                </div>
+              )}
+            </div>
+
+            {/* Right: Brand-Level Attainment Overview */}
+            <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
               <div>
                 <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                  Target Attainment % ({windowMode === "weekly" ? "Weekly" : "Monthly"})
+                  Brand Attainment Summary
                 </h4>
-                <p className="text-xs text-slate-400 font-medium">
-                  100% dashed line indicates target completion against the SME Target Dashboard sheet
+                <p className="text-xs text-slate-400 font-medium mt-0.5">
+                  Average target completion by brand ({windowMode})
                 </p>
               </div>
-              <div className="h-60 w-full min-w-0">
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={chartData} margin={{ top: 10, right: 16, left: -12, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 9, fill: "#64748b" }} interval={0} angle={-15} textAnchor="end" />
-                    <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} unit="%" />
-                    <ReferenceLine y={100} stroke="#10B981" strokeDasharray="4 4" />
-                    <Tooltip
-                      formatter={(val, _name, props) => [
-                        `${val}% (Actual: ${props.payload.actual != null ? fmtInt(props.payload.actual) : "N/A"} / Target: ${props.payload.target})`,
-                        "Attainment",
-                      ]}
-                    />
-                    <Bar dataKey="pct" radius={[8, 8, 2, 2]}>
-                      {chartData.map((entry, idx) => (
-                        <Cell key={`t-${idx}`} fill={entry.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="space-y-3 flex-1">
+                {brandSummaries.map((b) => {
+                  const pct = b.avgPct ?? 0;
+                  const barColor =
+                    b.avgPct == null
+                      ? "bg-slate-300"
+                      : pct >= 100
+                      ? "bg-emerald-500"
+                      : pct >= 70
+                      ? "bg-amber-500"
+                      : "bg-rose-500";
+                  return (
+                    <div key={b.brandKey} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-black text-slate-800 dark:text-white">{b.brandLabel}</span>
+                        <span className="font-mono font-black text-slate-700 dark:text-slate-200">
+                          {b.avgPct != null ? `${b.avgPct}%` : "Awaiting Setup"}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${barColor}`}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                        <span>{b.measured}/{b.total} metrics live</span>
+                        <span>{b.achieved} achieved · {b.behind} behind</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          )}
+          </div>
 
           {/* Brand-by-Brand Tabular Target Scorecards */}
           <div className="space-y-6">
