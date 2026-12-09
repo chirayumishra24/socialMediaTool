@@ -264,3 +264,23 @@ export function isStalePublishing(post, now = new Date()) {
   const since = new Date(post.claimedAt || post.updatedAt || 0).getTime();
   return now.getTime() - since > STALE_PUBLISHING_MS;
 }
+
+/**
+ * Choose which discovered Facebook Page (and its linked Instagram account)
+ * belongs to an accountId during Meta OAuth. A Facebook user often admins
+ * multiple Pages (e.g. both CCIS and SkilliZee), so taking pages[0] can bind
+ * the wrong Page to an account.
+ */
+export function selectPrimaryMetaPage(pages = [], { fbPageId, igAccountId, defaultUsername } = {}) {
+  const list = Array.isArray(pages) ? pages : [];
+  if (list.length === 0) return null;
+
+  const cleanUser = String(defaultUsername || "").toLowerCase().trim().replace(/^@/, "");
+  return (
+    (fbPageId && list.find((p) => p.pageId === fbPageId)) ||
+    (igAccountId && list.find((p) => p.instagram?.igAccountId === igAccountId)) ||
+    (cleanUser && list.find((p) => String(p.instagram?.username || "").toLowerCase().trim() === cleanUser)) ||
+    list.find((p) => p.instagram !== null) ||
+    list[0]
+  );
+}

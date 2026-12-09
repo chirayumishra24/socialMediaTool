@@ -9,8 +9,9 @@
  * 5. Auto-discover connected IG accounts and FB Pages
  */
 
-import { assertAccountId } from "../accounts";
+import { assertAccountId, getAccountById } from "../accounts";
 import { getMetaConfig, buildGraphUrl, GRAPH_API_BASE } from "./meta-config";
+import { selectPrimaryMetaPage } from "./publish-rules";
 
 // ─── Token Storage (Firestore or in-memory fallback) ───────────
 
@@ -451,8 +452,14 @@ export async function completeOAuthFlow(code, accountId) {
   console.log(`[Meta Auth] [${accountId}] Step 3: Discovering connected accounts...`);
   const accounts = await discoverConnectedAccounts(longLived.accessToken, accountId);
 
-  // Step 4: Auto-select primary page and IG account
-  const primaryPage = accounts.pages[0] || null;
+  // Step 4: Match the page belonging to this account (not blindly pages[0])
+  const { config } = getMetaConfig(accountId);
+  const account = getAccountById(accountId);
+  const primaryPage = selectPrimaryMetaPage(accounts.pages, {
+    fbPageId: config.fbPageId,
+    igAccountId: config.igAccountId,
+    defaultUsername: account.defaultUsername,
+  });
   const igAccount = primaryPage?.instagram || null;
 
   // Step 5: Store everything

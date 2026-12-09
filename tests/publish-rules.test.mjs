@@ -8,6 +8,7 @@ import {
   usageBlockMs,
   claimBlocker,
   isStalePublishing,
+  selectPrimaryMetaPage,
   STALE_PUBLISHING_MS,
 } from "../src/lib/meta/publish-rules.js";
 
@@ -93,4 +94,17 @@ test("isStalePublishing flags runs that died mid-publish", () => {
   assert.equal(isStalePublishing({ status: "publishing", claimedAt: at(60_000) }, now), false);
   assert.equal(isStalePublishing({ status: "publishing", claimedAt: at(STALE_PUBLISHING_MS + 1) }, now), true);
   assert.equal(isStalePublishing({ status: "published", claimedAt: at(STALE_PUBLISHING_MS * 2) }, now), false);
+});
+
+test("selectPrimaryMetaPage matches the account's Page/IG instead of blindly taking pages[0]", () => {
+  const pages = [
+    { pageId: "893", pageName: "CCIS", instagram: null },
+    { pageId: "117", pageName: "SkilliZee", instagram: { igAccountId: "178", username: "skillizee.io" } },
+  ];
+  assert.equal(selectPrimaryMetaPage(pages, { fbPageId: "117" }).pageId, "117");
+  assert.equal(selectPrimaryMetaPage(pages, { igAccountId: "178" }).pageId, "117");
+  assert.equal(selectPrimaryMetaPage(pages, { defaultUsername: "@skillizee.io" }).pageId, "117");
+  assert.equal(selectPrimaryMetaPage(pages, {}).pageId, "117");
+  assert.equal(selectPrimaryMetaPage([pages[0]], {}).pageId, "893");
+  assert.equal(selectPrimaryMetaPage([], {}), null);
 });
