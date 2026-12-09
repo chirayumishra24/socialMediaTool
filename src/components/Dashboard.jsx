@@ -22,7 +22,6 @@ import {
   ArrowRight,
   BarChart3,
   Layers,
-  Award,
   Film,
   Hash,
   Activity,
@@ -42,17 +41,12 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
-import { useAuth } from "@/lib/AuthContext";
 import { summarizePosts, rankPosts, weeklyInteractions, hashtagLift, bestPublishDay, interactionsOf } from "@/lib/post-metrics";
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import {
   useContentHistory,
-  usePerformanceInsights,
-  useResearchHistory,
-  useSettingsSnapshot,
-  useStats,
   useSavedStrategies,
   deleteStrategy,
 } from "@/lib/storage";
@@ -91,14 +85,7 @@ function MeasuredChip() {
 }
 
 export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio }) {
-  const { user } = useAuth();
   const { activeAccount } = useAccount();
-  const stats = useStats(activeAccount.storagePrefix);
-  const settings = useSettingsSnapshot();
-  const researchHistory = useResearchHistory(activeAccount.storagePrefix);
-  const contentHistory = useContentHistory(activeAccount.storagePrefix);
-  const performance = usePerformanceInsights(activeAccount.storagePrefix);
-  const savedStrategies = useSavedStrategies(activeAccount.storagePrefix);
 
   const [weeksShown, setWeeksShown] = useState(4);
   const [followerWindow, setFollowerWindow] = useState("month"); // "week" | "month"
@@ -316,32 +303,32 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
         </div>
 
-        {/* KPI 4: Profile Actions & Best Format */}
+        {/* KPI 4: Profile Visits (Weekly & Monthly) */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Award className="w-5 h-5" />
+              <Users className="w-5 h-5" />
             </div>
             <MeasuredChip />
           </div>
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Profile Visits &amp; Best Format
+              Profile Visits (7d / 28d)
             </p>
             <div className="flex items-baseline gap-2 mt-1">
-              <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight truncate">
-                {summary.topFormat ? summary.topFormat.label : "—"}
+              <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                {fmtInt(monthMetrics.profileViews)}
               </h3>
-              {summary.topFormat && (
-                <span className="text-xs font-semibold text-slate-400">
-                  ({fmtInt(summary.topFormat.avgInteractions)} avg)
-                </span>
-              )}
+              <span className="text-xs font-semibold text-slate-400">monthly (28d)</span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-2">
-              Profile visits: <span className="font-bold text-slate-700 dark:text-slate-200">{fmtInt(weekMetrics.profileViews)}</span> (7d) ·{" "}
-              <span className="font-bold text-slate-700 dark:text-slate-200">{fmtInt(monthMetrics.profileViews)}</span> (28d)
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold mt-2">
+              <span className="text-amber-600 dark:text-amber-400">
+                Weekly (7d): {fmtInt(weekMetrics.profileViews)}
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium">
+                Link clicks: {fmtInt(monthMetrics.websiteClicks)}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -934,7 +921,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
               )}
 
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
-                <span>AI Pipeline: {(stats?.totalResearch || 0) + (stats?.totalScripts || 0)} generated · {stats?.approved || 0} approved</span>
+                <span>{overview?.following != null ? `Following ${fmtInt(overview.following)}` : "Live Meta Insights"}</span>
                 <span className="font-bold text-slate-700 dark:text-slate-300">{overview?.mediaCount ? `${fmtInt(overview.mediaCount)} total posts` : ""}</span>
               </div>
             </div>
