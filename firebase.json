@@ -1,0 +1,14 @@
+{
+  "apphosting": {
+    "backendId": "social-media-tool",
+    "rootDir": "/",
+    "ignore": [
+      "node_modules",
+      ".git",
+      ".next",
+      "tmp-skills",
+      "route_logs.txt",
+      "firebase-debug.log"
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 const isDashboard =
   window.location.hostname === "localhost" ||
   window.location.hostname === "127.0.0.1" ||
-  window.location.hostname.endsWith(".vercel.app");
+  window.location.hostname.endsWith(".hosted.app");
 
 if (isDashboard) {
   runDashboardBridge();

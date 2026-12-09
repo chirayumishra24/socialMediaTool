@@ -281,8 +281,9 @@ saves it to `scheduled_posts` with `status: "scheduled"`. Nothing about that
 request contacts Meta. The post is published later, by
 `checkAndPublishPending()` — and *only* when something calls it.
 
-That sweep runs from **`GET /api/cron/publish-due`**, driven by the `crons`
-entry in `vercel.json`. Without a working trigger the queue silently
+That sweep runs from **`GET /api/cron/publish-due`**, triggered every 5
+minutes by Google Cloud Scheduler (deployed on Firebase App Hosting via
+`apphosting.yaml`). Without a working trigger the queue silently
 accumulates: rows sit at `status: "scheduled"` with `error: null` and
 `results: null` forever, which is indistinguishable from the app ignoring them.
 If a user reports "instant posting works but scheduling does not", check for
@@ -294,15 +295,10 @@ curl "$APP/api/meta/schedule?accountId=skillizee"
 
 **The trigger is gated.** It publishes to live accounts, so both
 `/api/cron/publish-due` and the legacy `/api/meta/schedule?check=true` require
-`CRON_SECRET` (Bearer header or `?secret=`). Vercel Cron sends the header
-automatically once the variable is set. In production, a missing `CRON_SECRET`
+`CRON_SECRET` (Bearer header or `?secret=`). Cloud Scheduler sends
+`Authorization: Bearer <CRON_SECRET>`. In production, a missing `CRON_SECRET`
 returns 503 rather than publishing unauthenticated; in development it runs with
 a warning.
-
-**Vercel cron frequency depends on the plan.** Hobby allows daily schedules
-only; `*/5 * * * *` needs Pro. On Hobby, either upgrade or point an external
-pinger (cron-job.org, GitHub Actions) at `/api/cron/publish-due` with the
-secret.
 
 **Row lifecycle: `scheduled → publishing → published | partial | failed`.**
 
@@ -340,8 +336,8 @@ directly. Three consequences:
 2. **A picked file must be hosted first.** `POST /api/media/upload` puts it in
    Firebase Storage (`social-media/<accountId>/…`), calls `makePublic()`, and
    returns a `storage.googleapis.com` URL. That URL is what goes to
-   `/api/meta/publish`. **Vercel refuses request bodies over 4.5 MB**, so files
-   over 4 MB take the direct path instead: JSON `{ action: "sign" }` returns a
+   `/api/meta/publish`. Files over 4 MB take the direct path instead (avoiding
+   serverless request-body caps): JSON `{ action: "sign" }` returns a
    15-minute signed PUT URL under `social-media/<accountId>/incoming/`, the
    browser PUTs the file to Storage, and `{ action: "finalize", path }` checks
    type and size, converts images, and makes it public. This needs bucket CORS —

@@ -1,0 +1,72 @@
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  concurrency: 80
+  minInstances: 0
+  maxInstances: 5
+
+env:
+  - variable: DEFAULT_REGION
+    value: IN
+  - variable: DEFAULT_LANGUAGE
+    value: en
+  - variable: FIREBASE_PROJECT_ID
+    value: skillizee-products
+  - variable: META_APP_ID
+    value: "4264320017115468"
+  - variable: META_REDIRECT_URI
+    value: https://social-media-tool--skillizee-products.asia-southeast1.hosted.app/api/meta/auth/callback
+  - variable: META_IG_ACCOUNT_ID
+    value: "17841462949664392"
+  - variable: META_FB_PAGE_ID
+    value: "117158491326373"
+  - variable: META_GRAPH_VERSION
+    value: v22.0
+  - variable: CCIS_META_APP_ID
+    value: "1840701967309070"
+  - variable: CCIS_META_REDIRECT_URI
+    value: https://social-media-tool--skillizee-products.asia-southeast1.hosted.app/api/meta/auth/callback
+  - variable: CCIS_META_IG_ACCOUNT_ID
+    value: "17841470838315323"
+  - variable: CCIS_META_FB_PAGE_ID
+    value: "893472907183388"
+  - variable: CCIS_META_GRAPH_VERSION
+    value: v22.0
+  - variable: NEXT_PUBLIC_APP_URL
+    value: https://social-media-tool--skillizee-products.asia-southeast1.hosted.app
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_PODCAST_URL
+    value: https://podcast-tool-new.vercel.app/
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: SENTINEL_GATEWAY_URL
+    value: https://sentinel-gateway-zctfdop2bq-uc.a.run.app
+  - variable: SENTINEL_APP_NAME
+    value: Skillizee AI Agent
+  - variable: GEMINI_API_KEY
+    secret: SMT_GEMINI_API_KEY
+  - variable: YOUTUBE_API_KEY
+    secret: SMT_YOUTUBE_API_KEY
+  - variable: RAPIDAPI_KEY
+    secret: SMT_RAPIDAPI_KEY
+  - variable: SCRAPERAPI_KEY
+    secret: SMT_SCRAPERAPI_KEY
+  - variable: FIREBASE_CLIENT_EMAIL
+    secret: SMT_FIREBASE_CLIENT_EMAIL
+  - variable: FIREBASE_PRIVATE_KEY
+    secret: SMT_FIREBASE_PRIVATE_KEY
+  - variable: META_APP_SECRET
+    secret: SMT_META_APP_SECRET
+  - variable: CCIS_META_APP_SECRET
+    secret: SMT_CCIS_META_APP_SECRET
+  - variable: SENTINEL_PROJECT_TOKEN
+    secret: SMT_SENTINEL_PROJECT_TOKEN
+  - variable: SESSION_SECRET
+    secret: SMT_SESSION_SECRET
+  - variable: SSO_SECRET
+    secret: SMT_SSO_SECRET
+  - variable: CRON_SECRET
+    secret: SMT_CRON_SECRET

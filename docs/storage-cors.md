@@ -16,7 +16,7 @@ Create `cors.json`, listing your production URL and the local dev URL:
 ```json
 [
   {
-    "origin": ["https://YOUR-APP.vercel.app", "http://localhost:3000"],
+    "origin": ["https://social-media-tool--skillizee-products.asia-southeast1.hosted.app", "http://localhost:3000"],
     "method": ["PUT"],
     "responseHeader": ["Content-Type"],
     "maxAgeSeconds": 3600
