@@ -188,6 +188,15 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const igAudiencePct = combinedAudience > 0 && followers != null ? Math.round((followers / combinedAudience) * 100) : 0;
   const ytAudiencePct = combinedAudience > 0 && ytChannel?.subscribers != null ? 100 - igAudiencePct : 0;
 
+  // Everything below is derived from measured likes, comments, formats,
+  // timestamps and hashtags (src/lib/post-metrics.js) — no padding, no samples.
+  const summary = useMemo(() => summarizePosts(posts, followers), [posts, followers]);
+  const rankedPosts = useMemo(() => rankPosts(posts), [posts]);
+  const topPosts = useMemo(() => rankedPosts.slice(0, 4), [rankedPosts]);
+  const weekly = useMemo(() => weeklyInteractions(posts, weeksShown), [posts, weeksShown]);
+  const tagLift = useMemo(() => hashtagLift(posts), [posts]);
+  const bestDay = useMemo(() => bestPublishDay(posts), [posts]);
+
   const crossChartData = useMemo(() => {
     if (crossMetricView === "views") {
       return [
@@ -230,15 +239,6 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
       },
     ];
   }, [crossMetricView, followers, monthMetrics.views, summary.engagementRate, ytChannel?.subscribers, ytRecent?.recentViews, ytRecent?.engagementRate, ytV2Totals]);
-
-  // Everything below is derived from measured likes, comments, formats,
-  // timestamps and hashtags (src/lib/post-metrics.js) — no padding, no samples.
-  const summary = useMemo(() => summarizePosts(posts, followers), [posts, followers]);
-  const rankedPosts = useMemo(() => rankPosts(posts), [posts]);
-  const topPosts = useMemo(() => rankedPosts.slice(0, 4), [rankedPosts]);
-  const weekly = useMemo(() => weeklyInteractions(posts, weeksShown), [posts, weeksShown]);
-  const tagLift = useMemo(() => hashtagLift(posts), [posts]);
-  const bestDay = useMemo(() => bestPublishDay(posts), [posts]);
 
   const noPostsReason = liveLoading
     ? "Loading posts from Meta…"
