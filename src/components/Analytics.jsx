@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { BarChart as BarChartIcon, Search, MousePointerClick, Clapperboard, Rocket, TrendingUp, Users, Clock, Globe, Hash, Eye, ShieldAlert, Loader2, Film, Images, Image as ImageIcon, MapPin, Activity } from "lucide-react";
+import { useState } from "react";
+import { BarChart as BarChartIcon, Search, MousePointerClick, Clapperboard, Rocket, TrendingUp, Users, Clock, Globe, Hash, Eye, ShieldAlert, Loader2, Film, Images, Image as ImageIcon, MapPin, Activity, RefreshCw } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { useContentHistory, usePerformanceInsights, useResearchHistory, useStats } from "@/lib/storage";
 import { useAccount } from "@/lib/AccountContext";
+import { useCachedMeta } from "@/lib/useCachedMeta";
+import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import MetaDashboard from "./MetaDashboard";
 
 // Breakdown rows are stored as [{ name, count }] — Firestore cannot hold an
@@ -20,31 +22,28 @@ function toBreakdownRows(list) {
 export default function Analytics() {
   const { activeAccount } = useAccount();
   const [activeTab, setActiveTab] = useState("pipeline"); // pipeline, meta, deep
-  // { accountId, data } or { accountId, error } — keyed by account so a switch
-  // never shows the previous account's numbers.
-  const [deep, setDeep] = useState(null);
-  const deepIsCurrent = deep?.accountId === activeAccount?.id;
-  const deepLoading = activeTab === "deep" && !deepIsCurrent;
   const stats = useStats(activeAccount?.storagePrefix);
   const content = useContentHistory(activeAccount?.storagePrefix);
   const research = useResearchHistory(activeAccount?.storagePrefix);
   const performance = usePerformanceInsights(activeAccount?.storagePrefix);
 
-  useEffect(() => {
-    const accountId = activeAccount?.id;
-    if (activeTab !== "deep" || !accountId || deep?.accountId === accountId) return;
-    const controller = new AbortController();
-    fetch(`/api/meta/insights/deep?period=days_28&accountId=${encodeURIComponent(accountId)}`, { signal: controller.signal })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) throw new Error(data.error || `Request failed (${res.status})`);
-        setDeep({ accountId, data });
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") setDeep({ accountId, error: err.message });
-      });
-    return () => controller.abort();
-  }, [activeTab, activeAccount?.id, deep?.accountId]);
+  const deepQuery = useCachedMeta({
+    accountId: activeAccount?.id,
+    cacheKey: "deep:days_28",
+    ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    enabled: activeTab === "deep" && Boolean(activeAccount?.id),
+    fetcher: async (force, signal) => {
+      const qs = force ? "&refresh=true" : "";
+      const res = await fetch(
+        `/api/meta/insights/deep?period=days_28&accountId=${encodeURIComponent(activeAccount.id)}${qs}`,
+        { signal }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d && d.ok && (d.posts?.length || Object.keys(d.accountInsights || {}).length)),
+  });
 
   if (!stats) return <div className="p-20 text-center text-txt-muted animate-pulse">Initializing Executive Dashboard...</div>;
 
@@ -104,7 +103,14 @@ export default function Analytics() {
       </div>
 
       {activeTab === "deep" ? (
-        <DeepInsightsPanel data={deepIsCurrent ? deep.data : null} error={deepIsCurrent ? deep.error : null} loading={deepLoading} />
+        <DeepInsightsPanel
+          data={deepQuery.data}
+          error={deepQuery.error}
+          loading={deepQuery.loading}
+          refreshing={deepQuery.refreshing}
+          fetchedAt={deepQuery.fetchedAt}
+          onRefresh={deepQuery.refresh}
+        />
       ) : activeTab === "meta" ? (
         <MetaDashboard />
       ) : (
@@ -336,7 +342,7 @@ function MiniMetric({ label, value }) {
   );
 }
 
-function DeepInsightsPanel({ data, error, loading }) {
+function DeepInsightsPanel({ data, error, loading, refreshing, fetchedAt, onRefresh }) {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -380,6 +386,21 @@ function DeepInsightsPanel({ data, error, loading }) {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-end gap-2">
+        {fetchedAt && (
+          <span className="text-[11px] font-bold text-txt-muted">
+            Synced {formatCacheAge(fetchedAt)}
+          </span>
+        )}
+        <button
+          onClick={onRefresh}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-card border border-border text-xs font-bold text-txt-secondary hover:bg-bg-elevated transition-all cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          {refreshing ? "Syncing..." : "Refresh Deep Insights"}
+        </button>
+      </div>
       {/* Account Metrics Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {accountCards.map((card) => (

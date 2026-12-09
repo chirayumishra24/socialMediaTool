@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   MoreHorizontal,
   ChevronDown,
@@ -42,6 +42,8 @@ import {
 import { useAuth } from "@/lib/AuthContext";
 import { summarizePosts, rankPosts, weeklyInteractions, hashtagLift, bestPublishDay, interactionsOf } from "@/lib/post-metrics";
 import { useAccount } from "@/lib/AccountContext";
+import { useCachedMeta } from "@/lib/useCachedMeta";
+import { formatCacheAge } from "@/lib/meta-cache";
 import {
   useContentHistory,
   usePerformanceInsights,
@@ -86,44 +88,44 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const performance = usePerformanceInsights(activeAccount.storagePrefix);
   const savedStrategies = useSavedStrategies(activeAccount.storagePrefix);
 
-  // Both keyed by account so a switch never shows the previous account's data.
-  const [metaStatus, setMetaStatus] = useState(null);
-  const [live, setLive] = useState(null); // { accountId, data } | { accountId, error }
   const [weeksShown, setWeeksShown] = useState(4);
 
-  useEffect(() => {
-    const accountId = activeAccount.id;
-    const controller = new AbortController();
+  const statusQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: "status",
+    fetcher: async (_force, signal) => {
+      const res = await fetch(`/api/meta/status?accountId=${activeAccount.id}`, { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.ok === false) throw new Error(data?.error || `Status failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d && d.ok !== false),
+  });
 
-    fetch(`/api/meta/status?accountId=${accountId}`, { signal: controller.signal })
-      .then((res) => (res.ok ? res.json().catch(() => null) : null))
-      .then((data) => {
-        if (data) setMetaStatus({ ...data, accountId });
-      })
-      .catch(() => {});
-
-    fetch("/api/meta/instagram/scrape", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: activeAccount.defaultUsername, accountId }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
-        setLive({ accountId, data });
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") setLive({ accountId, error: err.message });
+  const liveQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: `scrape:${activeAccount.defaultUsername}`,
+    fetcher: async (force, signal) => {
+      const res = await fetch("/api/meta/instagram/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: activeAccount.defaultUsername,
+          accountId: activeAccount.id,
+          forceRefresh: Boolean(force),
+        }),
+        signal,
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    },
+  });
 
-    return () => controller.abort();
-  }, [activeAccount.id, activeAccount.defaultUsername]);
-
-  const statusIsCurrent = metaStatus?.accountId === activeAccount.id;
-  const liveIsCurrent = live?.accountId === activeAccount.id;
-  const liveData = liveIsCurrent ? live.data : null;
-  const liveLoading = !liveIsCurrent;
+  const metaStatus = statusQuery.data;
+  const statusIsCurrent = Boolean(metaStatus);
+  const liveData = liveQuery.data;
+  const liveLoading = liveQuery.loading;
   const posts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
   const followers = liveData?.profile?.followers || null;
   const handle = liveData?.profile?.username || activeAccount.defaultUsername;
@@ -138,7 +140,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
 
   const noPostsReason = liveLoading
     ? "Loading posts from Meta…"
-    : (liveIsCurrent && live.error) ||
+    : liveQuery.error ||
       liveData?.reason ||
       "No posts were returned for this account.";
   const windowLabel = summary.postCount
@@ -311,27 +313,43 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
               </p>
             </div>
 
-            {/* Time Toggle Pills */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0 self-start sm:self-auto">
+            {/* Time Toggle Pills + Refresh */}
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button
+                  onClick={() => setWeeksShown(4)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    weeksShown === 4
+                      ? "bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  Last 4 Weeks
+                </button>
+                <button
+                  onClick={() => setWeeksShown(12)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    weeksShown === 12
+                      ? "bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  Last 12 Weeks
+                </button>
+              </div>
               <button
-                onClick={() => setWeeksShown(4)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  weeksShown === 4
-                    ? "bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm"
-                    : "text-slate-400 hover:text-slate-600"
-                }`}
+                onClick={() => {
+                  statusQuery.refresh();
+                  liveQuery.refresh();
+                }}
+                disabled={liveQuery.refreshing}
+                title={liveQuery.fetchedAt ? `Last synced ${formatCacheAge(liveQuery.fetchedAt)}` : "Refresh from Meta"}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
               >
-                Last 4 Weeks
-              </button>
-              <button
-                onClick={() => setWeeksShown(12)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  weeksShown === 12
-                    ? "bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm"
-                    : "text-slate-400 hover:text-slate-600"
-                }`}
-              >
-                Last 12 Weeks
+                <RefreshCw className={`w-3.5 h-3.5 ${liveQuery.refreshing ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">
+                  {liveQuery.refreshing ? "Syncing" : liveQuery.fetchedAt ? formatCacheAge(liveQuery.fetchedAt) : "Sync"}
+                </span>
               </button>
             </div>
           </div>

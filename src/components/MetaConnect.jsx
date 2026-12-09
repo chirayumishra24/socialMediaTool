@@ -18,24 +18,39 @@ import { useToast } from "@/components/ui/Toast";
 import { useAccount } from "@/lib/AccountContext";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { getAccountById } from "@/lib/accounts";
+import { clearMetaCache, fetchWithMetaCache, readMetaCache } from "@/lib/meta-cache";
 
 export default function MetaConnect({ onStatusChange }) {
   const toast = useToast();
   const { activeAccount, switchAccount } = useAccount();
   const oauthHandled = useRef(false);
-  const [status, setStatus] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState(() => readMetaCache(activeAccount.id, "status")?.data || null);
+  const [loading, setLoading] = useState(() => !readMetaCache(activeAccount.id, "status"));
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
   useEscapeKey(showDisconnectConfirm, () => setShowDisconnectConfirm(false));
 
-  const fetchStatus = useCallback(async () => {
+  const fetchStatus = useCallback(async (force = false) => {
     const accountId = activeAccount.id;
+    const cached = !force ? readMetaCache(accountId, "status") : null;
+    if (cached) {
+      setStatus({ ...cached.data, accountId });
+      setLoading(false);
+      if (cached.isFresh) return;
+    }
     try {
-      const res = await fetch(`/api/meta/status?accountId=${accountId}`);
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.ok === false) throw new Error(data.error || `Status check failed (HTTP ${res.status})`);
+      const { data } = await fetchWithMetaCache(
+        accountId,
+        "status",
+        async () => {
+          const res = await fetch(`/api/meta/status?accountId=${accountId}`);
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || json.ok === false) throw new Error(json.error || `Status check failed (HTTP ${res.status})`);
+          return json;
+        },
+        { force, shouldCache: (d) => Boolean(d && d.ok !== false) }
+      );
       setStatus({ ...data, accountId });
       onStatusChange?.(data);
     } catch (err) {
@@ -70,6 +85,8 @@ export default function MetaConnect({ onStatusChange }) {
     }
 
     if (authResult === "success") {
+      clearMetaCache(connected.id);
+      fetchStatus(true);
       toast.success(
         `${connected.name} Connected`,
         "Instagram and Facebook channels linked successfully."
@@ -104,7 +121,8 @@ export default function MetaConnect({ onStatusChange }) {
       const res = await fetch(`/api/meta/auth?accountId=${activeAccount.id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || `Disconnect failed (HTTP ${res.status}).`);
-      await fetchStatus();
+      clearMetaCache(activeAccount.id);
+      await fetchStatus(true);
       setShowDisconnectConfirm(false);
       toast.success("Disconnected", `${activeAccount.name}'s Meta credentials were removed.`);
     } catch (err) {
@@ -180,7 +198,7 @@ export default function MetaConnect({ onStatusChange }) {
               <p className="text-xs text-rose-600 mt-1">{status.statusError}</p>
             </div>
           </div>
-          <button onClick={fetchStatus} className="text-xs font-bold text-rose-700 hover:underline cursor-pointer shrink-0">
+          <button onClick={() => fetchStatus(true)} className="text-xs font-bold text-rose-700 hover:underline cursor-pointer shrink-0">
             Retry
           </button>
         </div>
@@ -315,7 +333,7 @@ export default function MetaConnect({ onStatusChange }) {
             ) : (
               <>
                 <button
-                  onClick={fetchStatus}
+                  onClick={() => fetchStatus(true)}
                   className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs hover:bg-slate-200 transition-all cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />

@@ -23,15 +23,33 @@ import {
   buildSnapshotFromInsights,
 } from "@/lib/meta/analytics-store";
 import { parseAccountId } from "@/lib/accounts";
+import {
+  getCachedMetaResponse,
+  setCachedMetaResponse,
+  DEEP_CACHE_TTL_MS,
+} from "@/lib/meta/response-cache";
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const period = searchParams.get("period") || "days_28";
     const postsLimit = Math.min(Number(searchParams.get("postsLimit")) || 50, 50);
+    const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
     const accountId = parseAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
+    }
+
+    const cacheKey = `deep_${period}_${postsLimit}`;
+    if (!forceRefresh) {
+      const cached = await getCachedMetaResponse(accountId, cacheKey, { ttlMs: DEEP_CACHE_TTL_MS });
+      if (cached?.data) {
+        return NextResponse.json({
+          ...cached.data,
+          cached: true,
+          meta: { ...cached.data.meta, cachedAt: cached.fetchedAt },
+        });
+      }
     }
 
     // Fetch everything in parallel
@@ -69,7 +87,7 @@ export async function GET(request) {
     });
     const trends = computeTrends(recentSnapshots);
 
-    return NextResponse.json({
+    const payload = {
       ok: true,
       accountId,
       accountInsights,
@@ -85,7 +103,13 @@ export async function GET(request) {
         storageWarnings,
         fetchedAt: new Date().toISOString(),
       },
-    });
+    };
+
+    if (postsWithInsights.length > 0 || Object.keys(accountInsights).length > 0) {
+      await setCachedMetaResponse(accountId, cacheKey, payload);
+    }
+
+    return NextResponse.json({ ...payload, cached: false });
   } catch (err) {
     console.error("[Deep Insights API] Error:", err);
     return NextResponse.json(

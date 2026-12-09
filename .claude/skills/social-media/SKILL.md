@@ -80,7 +80,7 @@ by the next request. Persist through Firestore, with an in-memory fallback:
 `scheduler.js`, `analytics-store.js`, `calendar-store.js`, `meta-auth.js` all
 follow the same shape — copy it, don't invent a new one.
 
-Collections: `skilizee_users`, `meta_tokens`, `scheduled_posts`,
+Collections: `skilizee_users`, `meta_tokens`, `meta_response_cache`, `scheduled_posts`,
 `analytics_snapshots`, `post_performance_log`, `content_calendars`,
 `workflow_items`, `login_attempts`.
 Firestore rejects `undefined` — strip it (`JSON.parse(JSON.stringify(x))`)
@@ -198,6 +198,15 @@ account. `fetchDeepPostInsights` remembers which metric set worked per format
 post; without that the worst case was 168 calls and a single run could exhaust
 most of the hour. Before adding a per-post request, ask what it does to that
 budget.
+
+**Cache Meta reads at both layers.** Dashboard, Campaigns, Insights, and
+Settings read through `useCachedMeta` (`src/lib/meta-cache.js`, memory +
+account-prefixed `localStorage`), while `/api/meta/instagram/scrape`,
+`/api/meta/insights`, and `/api/meta/insights/deep` cache successful payloads in
+`meta_response_cache` (`src/lib/meta/response-cache.js`, 5m / 15m TTL). Errors
+and `needsManualInput` payloads are never cached; `saveTokenData` and
+`deleteTokenData` clear both caches on reconnect/disconnect, and Sync/Refresh
+buttons pass `forceRefresh` / `?refresh=true` to bypass.
 
 ## Why Output Looks Generic
 

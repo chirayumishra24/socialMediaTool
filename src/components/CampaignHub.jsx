@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { Download, Award, Hash, Layers, FileSpreadsheet, Loader2, AlertTriangle } from "lucide-react";
+import { useMemo } from "react";
+import { Download, Award, Hash, Layers, FileSpreadsheet, Loader2, AlertTriangle, RefreshCw } from "lucide-react";
 import { exportToCSV } from "@/lib/export/excel-exporter";
 import { useAccount } from "@/lib/AccountContext";
 import { useToast } from "@/components/ui/Toast";
 import { summarizePosts, hashtagLift, interactionsOf } from "@/lib/post-metrics";
+import { useCachedMeta } from "@/lib/useCachedMeta";
+import { formatCacheAge } from "@/lib/meta-cache";
 
 const NO_POSTS = [];
 const fmtInt = (n) => (n == null ? "—" : Math.round(n).toLocaleString());
@@ -17,36 +19,33 @@ const fmtInt = (n) => (n == null ? "—" : Math.round(n).toLocaleString());
 export default function CampaignHub() {
   const toast = useToast();
   const { activeAccount } = useAccount();
-  // { accountId, data } | { accountId, error } — keyed so a switch never shows the other account.
-  const [live, setLive] = useState(null);
 
-  useEffect(() => {
-    const accountId = activeAccount.id;
-    const controller = new AbortController();
-    fetch("/api/meta/instagram/scrape", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: activeAccount.defaultUsername, accountId }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
-        setLive({ accountId, data });
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") setLive({ accountId, error: err.message });
+  const liveQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: `scrape:${activeAccount.defaultUsername}`,
+    fetcher: async (force, signal) => {
+      const res = await fetch("/api/meta/instagram/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: activeAccount.defaultUsername,
+          accountId: activeAccount.id,
+          forceRefresh: Boolean(force),
+        }),
+        signal,
       });
-    return () => controller.abort();
-  }, [activeAccount.id, activeAccount.defaultUsername]);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    },
+  });
 
-  const isCurrent = live?.accountId === activeAccount.id;
-  const data = isCurrent ? live.data : null;
-  const loading = !isCurrent;
+  const data = liveQuery.data;
+  const loading = liveQuery.loading;
   const posts = data?.posts?.length ? data.posts : NO_POSTS;
   const followers = data?.profile?.followers || null;
   const handle = data?.profile?.username || activeAccount.defaultUsername;
-  const problem = isCurrent ? live.error || (posts.length ? null : data?.reason || "No posts were returned for this account.") : null;
+  const problem = !loading ? liveQuery.error || (posts.length ? null : data?.reason || "No posts were returned for this account.") : null;
 
   const summary = useMemo(() => summarizePosts(posts, followers), [posts, followers]);
   const campaigns = useMemo(() => hashtagLift(posts, { minPosts: 2, limit: 20 }), [posts]);
@@ -116,6 +115,15 @@ export default function CampaignHub() {
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => liveQuery.refresh()}
+            disabled={liveQuery.refreshing}
+            title={liveQuery.fetchedAt ? `Last synced ${formatCacheAge(liveQuery.fetchedAt)}` : "Refresh from Meta"}
+            className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${liveQuery.refreshing ? "animate-spin" : ""}`} />
+            {liveQuery.refreshing ? "Syncing" : liveQuery.fetchedAt ? formatCacheAge(liveQuery.fetchedAt) : "Refresh"}
+          </button>
           <button
             onClick={handleExportCampaigns}
             disabled={!campaigns.length}

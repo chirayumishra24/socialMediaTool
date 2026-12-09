@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getUnifiedMetrics } from "@/lib/meta/unified-metrics";
 import { parseAccountId } from "@/lib/accounts";
+import {
+  getCachedMetaResponse,
+  setCachedMetaResponse,
+  INSIGHTS_CACHE_TTL_MS,
+} from "@/lib/meta/response-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -13,6 +18,7 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const period = searchParams.get("period") || "week";
+    const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
     const accountId = parseAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
@@ -26,12 +32,31 @@ export async function GET(req) {
       );
     }
 
+    if (!forceRefresh) {
+      const cached = await getCachedMetaResponse(accountId, `insights_${period}`, {
+        ttlMs: INSIGHTS_CACHE_TTL_MS,
+      });
+      if (cached?.data) {
+        return NextResponse.json({
+          ok: true,
+          period,
+          ...cached.data,
+          cached: true,
+          fetchedAt: cached.fetchedAt,
+        });
+      }
+    }
+
     const metrics = await getUnifiedMetrics(period, accountId);
+    if (metrics?.platforms?.length > 0) {
+      await setCachedMetaResponse(accountId, `insights_${period}`, metrics);
+    }
 
     return NextResponse.json({
       ok: true,
       period,
       ...metrics,
+      cached: false,
     });
   } catch (error) {
     const message = error.message || "Failed to fetch unified metrics";

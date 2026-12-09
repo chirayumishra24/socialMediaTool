@@ -32,6 +32,7 @@ import {
 import { saveAnalysis, removeAnalysesForUsername, useAnalysisHistory, setClientActiveStrategy, getClientActiveCalendar, checkStrategyCalendarAlignment } from "@/lib/storage";
 import { useAccount } from "@/lib/AccountContext";
 import { useToast } from "@/components/ui/Toast";
+import { readMetaCache, writeMetaCache } from "@/lib/meta-cache";
 
 /** Blank manual-entry profile for an account — only its own handle and name prefilled. */
 function manualProfileFor(account) {
@@ -203,7 +204,14 @@ export default function InstagramAnalyzer() {
     setManualMode(false);
 
     try {
-      // 1. Fetch from server first (checks live Meta Graph API)
+      // 0. Reuse fresh client cache first so repeat visits don't re-hit Meta
+      const cached = readMetaCache(activeAccount.id, `scrape:${cleanUser}`);
+      if (cached?.isFresh && cached.data?.posts?.length) {
+        setProfileData(ensureAnalytics(cached.data));
+        return;
+      }
+
+      // 1. Fetch from server (checks server cache + live Meta Graph API)
       console.log("[IG Analyzer] Fetching live profile data from Meta Graph API / server...");
       const res = await fetch("/api/meta/instagram/scrape", {
         method: "POST",
@@ -214,6 +222,7 @@ export default function InstagramAnalyzer() {
       const serverData = await res.json();
 
       if (res.ok && !serverData.needsManualInput) {
+        writeMetaCache(activeAccount.id, `scrape:${cleanUser}`, serverData);
         setProfileData(ensureAnalytics(serverData));
         console.log("[IG Analyzer] Loaded live profile data from Meta Graph API successfully!");
       } else {

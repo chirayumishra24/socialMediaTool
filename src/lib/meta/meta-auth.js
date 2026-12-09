@@ -12,6 +12,7 @@
 import { assertAccountId, getAccountById } from "../accounts";
 import { getMetaConfig, buildGraphUrl, GRAPH_API_BASE } from "./meta-config";
 import { selectPrimaryMetaPage } from "./publish-rules";
+import { clearAccountResponseCache } from "./response-cache";
 
 // ─── Token Storage (Firestore or in-memory fallback) ───────────
 
@@ -106,6 +107,7 @@ export async function saveTokenData(tokenData, accountId) {
   };
 
   invalidateTokenCache(accountId);
+  await clearAccountResponseCache(accountId).catch(() => {});
 
   const db = await getFirestore();
   if (db) {
@@ -183,6 +185,7 @@ export async function deleteTokenData(accountId) {
   }
   delete memoryTokenStore[accountId];
   invalidateTokenCache(accountId);
+  await clearAccountResponseCache(accountId).catch(() => {});
 }
 
 // ─── OAuth Token Exchange ──────────────────────────────────────

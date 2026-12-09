@@ -4,6 +4,11 @@ import { buildManualProfile } from "@/lib/crawlers/profile-scraper";
 import fs from "fs";
 import path from "path";
 import { parseAccountId } from "@/lib/accounts";
+import {
+  getCachedMetaResponse,
+  setCachedMetaResponse,
+  SCRAPE_CACHE_TTL_MS,
+} from "@/lib/meta/response-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -39,7 +44,7 @@ export async function POST(req) {
     const body = await req.json().catch(() => ({}));
     writeDebugLog("Received POST request", body);
 
-    const { username, manual, accountId: rawAccountId } = body;
+    const { username, manual, accountId: rawAccountId, forceRefresh = false } = body;
     const accountId = parseAccountId(rawAccountId);
 
     // Manual / Chrome-extension stats. This is the recovery path when the Meta
@@ -76,6 +81,19 @@ export async function POST(req) {
     const cleanUsername = username.toLowerCase().trim().replace(/^@/, "");
     writeDebugLog(`Cleaned username: "${cleanUsername}"`);
 
+    if (!forceRefresh) {
+      const cached = await getCachedMetaResponse(accountId, `scrape_${cleanUsername}`, {
+        ttlMs: SCRAPE_CACHE_TTL_MS,
+      });
+      if (cached?.data) {
+        writeDebugLog(`Server cache hit for @${cleanUsername}`);
+        return NextResponse.json(
+          { ok: true, ...cached.data, dataSource: "meta_graph_api", cached: true, fetchedAt: cached.fetchedAt },
+          { headers: corsHeaders }
+        );
+      }
+    }
+
     // Try fetching from official Meta API if credentials are ready
     let metaFailureReason = "";
     let metaTokenExpired = false;
@@ -84,9 +102,10 @@ export async function POST(req) {
       if (syncStatus.ready) {
         writeDebugLog(`Meta credentials are ready. Fetching profile for @${cleanUsername} from Meta API...`);
         const metaData = await fetchInstagramProfileFromMeta(cleanUsername, accountId);
+        await setCachedMetaResponse(accountId, `scrape_${cleanUsername}`, metaData);
         writeDebugLog(`Successfully retrieved @${cleanUsername} from Meta Graph API`);
         return NextResponse.json(
-          { ok: true, ...metaData, dataSource: "meta_graph_api" },
+          { ok: true, ...metaData, dataSource: "meta_graph_api", cached: false },
           { headers: corsHeaders }
         );
       }

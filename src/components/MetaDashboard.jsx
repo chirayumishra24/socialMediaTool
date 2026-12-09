@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import {
   Users,
   Heart,
@@ -33,6 +33,8 @@ import {
 } from "recharts";
 
 import { useAccount } from "@/lib/AccountContext";
+import { useCachedMeta } from "@/lib/useCachedMeta";
+import { formatCacheAge } from "@/lib/meta-cache";
 
 const PLATFORM_COLORS = {
   instagram: { primary: "#E1306C", gradient: "from-pink-500 to-purple-600", bg: "bg-pink-50", text: "text-pink-700" },
@@ -41,33 +43,20 @@ const PLATFORM_COLORS = {
 
 export default function MetaDashboard() {
   const { activeAccount } = useAccount();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [period, setPeriod] = useState("week");
-  const [error, setError] = useState("");
 
-  const fetchData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError("");
-
-    try {
-      const res = await fetch(`/api/meta/insights?period=${period}&accountId=${activeAccount.id}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to fetch");
-      setData(json);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [period, activeAccount.id]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const { data, error, loading, refreshing, fetchedAt, refresh } = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: `insights:${period}`,
+    fetcher: async (force, signal) => {
+      const qs = force ? "&refresh=true" : "";
+      const res = await fetch(`/api/meta/insights?period=${period}&accountId=${activeAccount.id}${qs}`, { signal });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) throw new Error(json.error || "Failed to fetch");
+      return json;
+    },
+    shouldCache: (d) => Boolean(d && d.ok !== false && d.platforms?.length),
+  });
 
   if (loading) {
     return (
@@ -85,7 +74,7 @@ export default function MetaDashboard() {
         <h3 className="text-base font-bold text-slate-800">Unable to Load Insights</h3>
         <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">{error}</p>
         <button
-          onClick={() => fetchData()}
+          onClick={() => refresh()}
           className="mt-4 px-5 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 transition-all cursor-pointer"
         >
           Try Again
@@ -141,12 +130,13 @@ export default function MetaDashboard() {
           ))}
         </div>
         <button
-          onClick={() => fetchData(true)}
+          onClick={() => refresh()}
           disabled={refreshing}
+          title={fetchedAt ? `Last synced ${formatCacheAge(fetchedAt)}` : "Sync from Meta"}
           className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-500 text-xs font-bold hover:bg-slate-50 transition-all cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          Sync
+          {refreshing ? "Syncing" : fetchedAt ? `Sync (${formatCacheAge(fetchedAt)})` : "Sync"}
         </button>
       </div>
 
