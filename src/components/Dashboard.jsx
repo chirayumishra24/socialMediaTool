@@ -36,10 +36,13 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
+  Cell,
 } from "recharts";
 import { summarizePosts, rankPosts, weeklyInteractions, hashtagLift, bestPublishDay, interactionsOf } from "@/lib/post-metrics";
 import { useAccount } from "@/lib/AccountContext";
@@ -89,6 +92,8 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
 
   const [weeksShown, setWeeksShown] = useState(4);
   const [followerWindow, setFollowerWindow] = useState("month"); // "week" | "month"
+  const [crossMetricView, setCrossMetricView] = useState("audience"); // "audience" | "views" | "engagement"
+  const [postsViewMode, setPostsViewMode] = useState("cards"); // "cards" | "table"
 
   const statusQuery = useCachedMeta({
     accountId: activeAccount.id,
@@ -136,6 +141,21 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     shouldCache: (d) => Boolean(d && d.ok !== false && d.connected),
   });
 
+  const ytQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: `yt_v2:${activeAccount.youtubeChannel || "oauth"}`,
+    ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    fetcher: async (force, signal) => {
+      const params = new URLSearchParams({ accountId: activeAccount.id });
+      if (force) params.set("refresh", "true");
+      const res = await fetch(`/api/youtube/analytics?${params.toString()}`, { signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `YouTube fetch failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d && d.ok && d.configured && d.channel?.id),
+  });
+
   const metaStatus = statusQuery.data;
   const statusIsCurrent = Boolean(metaStatus);
   const liveData = liveQuery.data;
@@ -152,13 +172,70 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     () => (followerWindow === "week" ? followerSeriesAll.slice(-7) : followerSeriesAll),
     [followerSeriesAll, followerWindow]
   );
-  const isRefreshingAny = liveQuery.refreshing || overviewQuery.refreshing;
-  const lastSyncedAt = liveQuery.fetchedAt || overviewQuery.fetchedAt;
+  const isRefreshingAny = liveQuery.refreshing || overviewQuery.refreshing || ytQuery.refreshing;
+  const lastSyncedAt = liveQuery.fetchedAt || overviewQuery.fetchedAt || ytQuery.fetchedAt;
+
+  // YouTube derived values (v3 public + optional v2 Studio reports)
+  const ytData = ytQuery.data?.configured ? ytQuery.data : null;
+  const ytChannel = ytData?.channel || null;
+  const ytRecent = ytData?.recentSummary || null;
+  const ytV2 = ytData?.v2?.connected ? ytData.v2 : null;
+  const ytV2Totals = ytV2?.overview?.totals || null;
+  const ytV2Weekly = ytV2?.overview?.weekly || null;
+
+  // Combined cross-channel totals (only using measured numbers)
+  const combinedAudience = (followers || 0) + (ytChannel?.subscribers || 0);
+  const igAudiencePct = combinedAudience > 0 && followers != null ? Math.round((followers / combinedAudience) * 100) : 0;
+  const ytAudiencePct = combinedAudience > 0 && ytChannel?.subscribers != null ? 100 - igAudiencePct : 0;
+
+  const crossChartData = useMemo(() => {
+    if (crossMetricView === "views") {
+      return [
+        {
+          channel: "Instagram (28d)",
+          value: monthMetrics.views ?? 0,
+          color: "#6366F1",
+        },
+        {
+          channel: ytV2Totals ? "YouTube (28d)" : "YouTube (Recent)",
+          value: ytV2Totals?.views ?? ytRecent?.recentViews ?? 0,
+          color: "#DC2626",
+        },
+      ];
+    }
+    if (crossMetricView === "engagement") {
+      return [
+        {
+          channel: "IG Eng. Rate (%)",
+          value: summary.engagementRate != null ? Number(summary.engagementRate.toFixed(2)) : 0,
+          color: "#EC4899",
+        },
+        {
+          channel: "YT Eng. Rate (%)",
+          value: ytRecent?.engagementRate != null ? Number(ytRecent.engagementRate.toFixed(2)) : 0,
+          color: "#DC2626",
+        },
+      ];
+    }
+    return [
+      {
+        channel: "Instagram Followers",
+        value: followers ?? 0,
+        color: "#6366F1",
+      },
+      {
+        channel: "YouTube Subscribers",
+        value: ytChannel?.subscribers ?? 0,
+        color: "#DC2626",
+      },
+    ];
+  }, [crossMetricView, followers, monthMetrics.views, summary.engagementRate, ytChannel?.subscribers, ytRecent?.recentViews, ytRecent?.engagementRate, ytV2Totals]);
 
   // Everything below is derived from measured likes, comments, formats,
   // timestamps and hashtags (src/lib/post-metrics.js) — no padding, no samples.
   const summary = useMemo(() => summarizePosts(posts, followers), [posts, followers]);
-  const topPosts = useMemo(() => rankPosts(posts).slice(0, 4), [posts]);
+  const rankedPosts = useMemo(() => rankPosts(posts), [posts]);
+  const topPosts = useMemo(() => rankedPosts.slice(0, 4), [rankedPosts]);
   const weekly = useMemo(() => weeklyInteractions(posts, weeksShown), [posts, weeksShown]);
   const tagLift = useMemo(() => hashtagLift(posts), [posts]);
   const bestDay = useMemo(() => bestPublishDay(posts), [posts]);
@@ -332,6 +409,171 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
           </div>
         </div>
 
+      </div>
+
+      {/* ─── ROW 1.25: CROSS-CHANNEL EXECUTIVE COMPARISON (IG + YOUTUBE) ─ */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* LEFT: Cross-Channel Visual Graph & Audience Share (5 Cols) */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  Instagram vs YouTube Pulse
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                Unified cross-channel visual comparison for {activeAccount.name}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0 self-start">
+              {[
+                { id: "audience", label: "Audience" },
+                { id: "views", label: "Views" },
+                { id: "engagement", label: "Eng %" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setCrossMetricView(m.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    crossMetricView === m.id
+                      ? "bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-52 w-full min-w-0">
+            <ResponsiveContainer width="100%" height={208}>
+              <BarChart data={crossChartData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" opacity={0.6} />
+                <XAxis dataKey="channel" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 700, fill: "#64748B" }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 600, fill: "#94A3B8" }} />
+                <Tooltip
+                  formatter={(val) =>
+                    crossMetricView === "engagement"
+                      ? [`${Number(val).toFixed(2)}%`, "Engagement"]
+                      : [Number(val).toLocaleString(), crossMetricView === "views" ? "Views" : "Audience"]
+                  }
+                />
+                <Bar dataKey="value" radius={[12, 12, 4, 4]} barSize={56}>
+                  {crossChartData.map((entry, idx) => (
+                    <Cell key={`cell-${idx}`} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Combined Audience Split Bar */}
+          <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-500">Combined Audience Base</span>
+              <span className="text-slate-900 dark:text-white font-black">{combinedAudience > 0 ? combinedAudience.toLocaleString() : "—"}</span>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+              <div className="h-full bg-indigo-600 transition-all" style={{ width: `${igAudiencePct}%` }} />
+              <div className="h-full bg-red-600 transition-all" style={{ width: `${ytAudiencePct}%` }} />
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-indigo-600">IG: {igAudiencePct}% ({fmtInt(followers)})</span>
+              <span className="text-red-600">YT: {ytAudiencePct}% ({fmtInt(ytChannel?.subscribers)})</span>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Cross-Channel Tabular Executive Matrix (7 Cols) */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm flex flex-col justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-red-600" />
+                <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  Cross-Platform Executive Scorecard
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                Side-by-side tabular comparison of Instagram (@{handle}) &amp; YouTube ({ytChannel?.handle || activeAccount.youtubeChannel || "Unlinked"})
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate("youtube-analytics")}
+              className="text-xs font-bold text-red-600 hover:underline cursor-pointer flex items-center gap-1 shrink-0"
+            >
+              <span>Open YouTube Dashboard</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-100 dark:border-slate-800 text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4">KPI Metric</th>
+                  <th className="py-3 px-4 text-right text-indigo-600 dark:text-indigo-400">Instagram</th>
+                  <th className="py-3 px-4 text-right text-red-600 dark:text-red-400">YouTube</th>
+                  <th className="py-3 px-4 text-right">Combined / Note</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-semibold">
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">Audience Base</td>
+                  <td className="py-3 px-4 text-right font-mono">{fmtInt(followers)}</td>
+                  <td className="py-3 px-4 text-right font-mono">{fmtInt(ytChannel?.subscribers)}</td>
+                  <td className="py-3 px-4 text-right font-mono font-black text-slate-900 dark:text-white">{combinedAudience > 0 ? combinedAudience.toLocaleString() : "—"}</td>
+                </tr>
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">28d Net Growth</td>
+                  <td className="py-3 px-4 text-right font-mono text-emerald-600">{fmtSigned(fg?.monthlyGrowth)}</td>
+                  <td className="py-3 px-4 text-right font-mono text-emerald-600">{ytV2Totals ? fmtSigned(ytV2Totals.netSubscribers) : "Connect v2"}</td>
+                  <td className="py-3 px-4 text-right font-mono font-black text-emerald-700">
+                    {fg?.monthlyGrowth != null || ytV2Totals ? fmtSigned((fg?.monthlyGrowth || 0) + (ytV2Totals?.netSubscribers || 0)) : "—"}
+                  </td>
+                </tr>
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">Weekly Views (7d)</td>
+                  <td className="py-3 px-4 text-right font-mono">{fmtInt(weekMetrics.views)}</td>
+                  <td className="py-3 px-4 text-right font-mono">{ytV2Weekly ? fmtInt(ytV2Weekly.views) : "Connect v2"}</td>
+                  <td className="py-3 px-4 text-right font-mono font-black text-slate-900 dark:text-white">
+                    {weekMetrics.views != null || ytV2Weekly ? fmtInt((weekMetrics.views || 0) + (ytV2Weekly?.views || 0)) : "—"}
+                  </td>
+                </tr>
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">Monthly Views (28d)</td>
+                  <td className="py-3 px-4 text-right font-mono">{fmtInt(monthMetrics.views)}</td>
+                  <td className="py-3 px-4 text-right font-mono">
+                    {ytV2Totals ? fmtInt(ytV2Totals.views) : ytRecent?.recentViews != null ? `${fmtInt(ytRecent.recentViews)} (${ytRecent.videosAnalyzed} vids)` : "—"}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono font-black text-slate-900 dark:text-white">
+                    {monthMetrics.views != null || ytV2Totals ? fmtInt((monthMetrics.views || 0) + (ytV2Totals?.views || 0)) : fmtInt(monthMetrics.views)}
+                  </td>
+                </tr>
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">Engagement Rate</td>
+                  <td className="py-3 px-4 text-right font-mono">{summary.engagementRate != null ? `${summary.engagementRate.toFixed(2)}%` : "—"}</td>
+                  <td className="py-3 px-4 text-right font-mono">{ytRecent?.engagementRate != null ? `${ytRecent.engagementRate.toFixed(2)}%` : "—"}</td>
+                  <td className="py-3 px-4 text-right text-[11px] text-slate-500">
+                    {(summary.engagementRate || 0) >= (ytRecent?.engagementRate || 0) ? "IG leading" : "YT leading"}
+                  </td>
+                </tr>
+                <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-200 font-bold">Deep Intent / Watch</td>
+                  <td className="py-3 px-4 text-right font-mono">{fmtInt(monthMetrics.profileViews)} visits</td>
+                  <td className="py-3 px-4 text-right font-mono">{ytV2Totals ? `${ytV2Totals.hoursWatched} hrs` : `${fmtInt(ytChannel?.totalViews)} all-time`}</td>
+                  <td className="py-3 px-4 text-right text-[11px] text-slate-500">
+                    {ytV2Totals ? `Avg ${ytV2Totals.avgViewPercentage ?? "—"}%` : ytQuery.loading ? "Syncing YT..." : "v3 public"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {/* ─── ROW 1.5: FOLLOWER GROWTH & WEEKLY vs MONTHLY SNAPSHOT ─────── */}
@@ -718,16 +960,68 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
               </h3>
               <span className="text-[10px] font-bold text-slate-400">@{handle}</span>
             </div>
-            <button
-              onClick={() => onNavigate("campaign-hub")}
-              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <span>View All</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg">
+                <button
+                  onClick={() => setPostsViewMode("cards")}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "cards" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
+                >
+                  Cards
+                </button>
+                <button
+                  onClick={() => setPostsViewMode("table")}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${postsViewMode === "table" ? "bg-white dark:bg-slate-700 text-indigo-600 shadow-sm" : "text-slate-400"}`}
+                >
+                  Table
+                </button>
+              </div>
+              <button
+                onClick={() => onNavigate("campaign-hub")}
+                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
+              >
+                <span>View All</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          {/* Posts Leaderboard List */}
+          {/* Posts Leaderboard List or Table */}
+          {postsViewMode === "table" && rankedPosts.length > 0 ? (
+            <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-2xl border border-slate-100 dark:border-slate-800 flex-1">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10 border-b border-slate-100 dark:border-slate-700 text-[10px] font-black text-slate-400 uppercase">
+                  <tr>
+                    <th className="py-2 px-3">#</th>
+                    <th className="py-2 px-2">Post</th>
+                    <th className="py-2 px-2">Type</th>
+                    <th className="py-2 px-2 text-right">Likes</th>
+                    <th className="py-2 px-2 text-right">Cmts</th>
+                    <th className="py-2 px-2 text-right">Eng %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {rankedPosts.slice(0, 15).map((post, idx) => (
+                    <tr key={post.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2 px-3 font-black text-slate-400">{idx + 1}</td>
+                      <td className="py-2 px-2 max-w-[160px]">
+                        <p className="font-semibold text-slate-700 dark:text-slate-200 truncate">{post.caption || "(no caption)"}</p>
+                      </td>
+                      <td className="py-2 px-2">
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-black uppercase">
+                          {post.contentType || "Post"}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono font-bold text-rose-600">{fmtInt(post.likes)}</td>
+                      <td className="py-2 px-2 text-right font-mono text-slate-600">{fmtInt(post.comments)}</td>
+                      <td className="py-2 px-2 text-right font-mono font-bold text-emerald-600">
+                        {followers ? `${((interactionsOf(post) / followers) * 100).toFixed(2)}%` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <div className="space-y-3 flex-1 overflow-y-auto max-h-80 custom-scroll pr-1">
             {topPosts.length === 0 && (
               <div className="h-full min-h-40 flex flex-col items-center justify-center text-center gap-2 text-slate-400">
@@ -792,6 +1086,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
               </div>
             ))}
           </div>
+          )}
         </div>
 
       </div>

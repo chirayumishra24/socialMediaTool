@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Users,
   Eye,
@@ -25,6 +25,9 @@ import {
 import {
   AreaChart,
   Area,
+  BarChart,
+  Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -74,6 +77,10 @@ export default function YouTubeAnalytics() {
   const [oauthBanner, setOauthBanner] = useState(null);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [videoFormatFilter, setVideoFormatFilter] = useState("all"); // "all" | "short" | "long"
+  const [videoSortBy, setVideoSortBy] = useState("views"); // "views" | "engagement" | "likes" | "date"
+  const [videoViewMode, setVideoViewMode] = useState("table"); // "table" | "cards"
+  const [v2ChartMetric, setV2ChartMetric] = useState("views"); // "views" | "minutesWatched" | "netSubscribers"
 
   const ytQuery = useCachedMeta({
     accountId: activeAccount.id,
@@ -164,11 +171,45 @@ export default function YouTubeAnalytics() {
   const data = ytQuery.data;
   const channel = data?.channel;
   const recent = data?.recentSummary;
+  const recentVideos = data?.recentVideos || [];
   const topVideos = data?.topVideos || [];
   const v2 = data?.v2;
   const v2Connected = Boolean(v2?.connected);
   const v2Overview = v2?.overview;
   const hasAnyTarget = Boolean(submittedChannel || defaultChannel || v2Connected || data?.configured);
+
+  const filteredSortedVideos = useMemo(() => {
+    const filtered = recentVideos.filter((v) => {
+      if (videoFormatFilter === "short") return v.isShort;
+      if (videoFormatFilter === "long") return !v.isShort;
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      if (videoSortBy === "engagement") return (b.engagementRate || 0) - (a.engagementRate || 0);
+      if (videoSortBy === "likes") return (b.likes || 0) - (a.likes || 0);
+      if (videoSortBy === "date") return String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""));
+      return (b.views || 0) - (a.views || 0);
+    });
+  }, [recentVideos, videoFormatFilter, videoSortBy]);
+
+  const formatCompareChart = useMemo(() => {
+    if (!recent) return [];
+    return [
+      { format: "Shorts (≤60s)", avgViews: recent.shortsAvgViews || 0, count: recent.shortsCount || 0, color: "#E11D48" },
+      { format: "Long (>60s)", avgViews: recent.longAvgViews || 0, count: recent.longCount || 0, color: "#4F46E5" },
+    ];
+  }, [recent]);
+
+  const topUploadBars = useMemo(
+    () =>
+      topVideos.slice(0, 8).map((v, idx) => ({
+        name: v.title?.length > 18 ? `${v.title.slice(0, 18)}…` : v.title || `#${idx + 1}`,
+        views: v.views || 0,
+        likes: v.likes || 0,
+        color: v.isShort ? "#E11D48" : "#DC2626",
+      })),
+    [topVideos]
+  );
 
   return (
     <div className="p-6 lg:p-10 max-w-6xl mx-auto space-y-8 animate-fade-in">
@@ -422,19 +463,195 @@ export default function YouTubeAnalytics() {
             </div>
           </div>
 
-          {/* Top Recent Videos */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="text-base font-black text-slate-900 dark:text-white">
-                Top Performing Recent Uploads
-              </h4>
-              <span className="text-[11px] font-bold text-slate-400">
-                From last {recent?.videosAnalyzed || 0} uploads
-              </span>
+          {/* Graphical Charts Grid (Format Comparison + Top Uploads) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                  Shorts vs Long-Form Avg Views
+                </h4>
+                <p className="text-xs text-slate-400 font-medium">
+                  Average views per upload by format ({recent?.shortsCount || 0} Shorts vs {recent?.longCount || 0} Long)
+                </p>
+              </div>
+              <div className="h-52 w-full min-w-0">
+                <ResponsiveContainer width="100%" height={208}>
+                  <BarChart data={formatCompareChart} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="format" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 700, fill: "#64748b" }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                    <Tooltip formatter={(val) => [fmtInt(val), "Avg Views"]} />
+                    <Bar dataKey="avgViews" radius={[12, 12, 4, 4]} barSize={64}>
+                      {formatCompareChart.map((entry, idx) => (
+                        <Cell key={`fmt-${idx}`} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
 
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                  Top Recent Uploads (Views Distribution)
+                </h4>
+                <p className="text-xs text-slate-400 font-medium">
+                  Views across top 8 recent videos on {channel.title}
+                </p>
+              </div>
+              <div className="h-52 w-full min-w-0">
+                {topUploadBars.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={208}>
+                    <BarChart data={topUploadBars} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 9, fill: "#64748b" }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                      <Tooltip formatter={(val) => [fmtInt(val), "Views"]} />
+                      <Bar dataKey="views" radius={[8, 8, 2, 2]}>
+                        {topUploadBars.map((entry, idx) => (
+                          <Cell key={`up-${idx}`} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs font-bold text-slate-400">
+                    No uploads available to graph.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Uploads Tabular & Card Explorer */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-slate-900 dark:text-white">
+                  Recent Uploads Performance ({filteredSortedVideos.length})
+                </h4>
+                <p className="text-xs text-slate-400 font-medium">
+                  Measured video-by-video stats from last {recent?.videosAnalyzed || 0} uploads
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                  {[
+                    { id: "all", label: "All" },
+                    { id: "short", label: "Shorts" },
+                    { id: "long", label: "Long" },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setVideoFormatFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        videoFormatFilter === f.id
+                          ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={videoSortBy}
+                  onChange={(e) => setVideoSortBy(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                >
+                  <option value="views">Sort: Views</option>
+                  <option value="engagement">Sort: Eng. Rate</option>
+                  <option value="likes">Sort: Likes</option>
+                  <option value="date">Sort: Newest</option>
+                </select>
+
+                <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setVideoViewMode("table")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      videoViewMode === "table"
+                        ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVideoViewMode("cards")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      videoViewMode === "cards"
+                        ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Cards
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {videoViewMode === "table" ? (
+              <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800 max-h-96 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10 border-b border-slate-100 dark:border-slate-700 text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Video</th>
+                      <th className="py-3 px-3">Format</th>
+                      <th className="py-3 px-3 text-right">Duration</th>
+                      <th className="py-3 px-3 text-right">Views</th>
+                      <th className="py-3 px-3 text-right">Likes</th>
+                      <th className="py-3 px-3 text-right">Comments</th>
+                      <th className="py-3 px-3 text-right">Eng. Rate</th>
+                      <th className="py-3 px-4 text-right">Published</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredSortedVideos.map((v) => (
+                      <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4 max-w-xs">
+                          <a href={v.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 group">
+                            {v.thumbnail && (
+                              <img src={v.thumbnail} alt="" className="w-14 h-8 rounded-lg object-cover shrink-0 bg-slate-200" />
+                            )}
+                            <span className="font-bold text-slate-800 dark:text-slate-100 group-hover:text-red-600 line-clamp-2">
+                              {v.title}
+                            </span>
+                          </a>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${v.isShort ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700"}`}>
+                            {v.isShort ? "Short" : "Long"}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono text-slate-500">{fmtDuration(v.durationSeconds)}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">{fmtInt(v.views)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-rose-600">{fmtInt(v.likes)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-slate-600 dark:text-slate-300">{fmtInt(v.comments)}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">{v.engagementRate.toFixed(2)}%</td>
+                        <td className="py-3 px-4 text-right text-slate-400">
+                          {v.publishedAt ? new Date(v.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredSortedVideos.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-xs font-bold text-slate-400">
+                          No uploads match the selected filter.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {topVideos.map((v) => (
+              {filteredSortedVideos.map((v) => (
                 <a
                   key={v.id}
                   href={v.url}
@@ -469,12 +686,13 @@ export default function YouTubeAnalytics() {
                   </div>
                 </a>
               ))}
-              {topVideos.length === 0 && (
+              {filteredSortedVideos.length === 0 && (
                 <p className="text-xs font-semibold text-slate-400 col-span-2 py-4 text-center">
-                  No public uploads found on this channel.
+                  No public uploads found for this filter.
                 </p>
               )}
             </div>
+            )}
           </div>
 
           {/* YouTube Analytics API v2 (Private Creator Insights) */}
@@ -579,12 +797,34 @@ export default function YouTubeAnalytics() {
                 </div>
               </div>
 
-              {/* Daily Views & Watch Time Chart */}
+              {/* Daily Views / Watch Time / Net Subs Chart */}
               {v2Overview.dailySeries?.length > 0 && (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
-                  <h5 className="text-sm font-black text-slate-900 dark:text-white">
-                    Daily Views Trajectory (Last {v2.window?.days || 28} Days)
-                  </h5>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h5 className="text-sm font-black text-slate-900 dark:text-white">
+                      Daily Studio Trajectory (Last {v2.window?.days || 28} Days)
+                    </h5>
+                    <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit">
+                      {[
+                        { id: "views", label: "Views" },
+                        { id: "minutesWatched", label: "Watch Min" },
+                        { id: "netSubscribers", label: "Net Subs" },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setV2ChartMetric(m.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            v2ChartMetric === m.id
+                              ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm"
+                              : "text-slate-500"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="h-60 w-full min-w-0">
                     <ResponsiveContainer width="100%" height={240}>
                       <AreaChart data={v2Overview.dailySeries}>
@@ -604,7 +844,7 @@ export default function YouTubeAnalytics() {
                         <Tooltip />
                         <Area
                           type="monotone"
-                          dataKey="views"
+                          dataKey={v2ChartMetric}
                           stroke="#dc2626"
                           strokeWidth={2}
                           fill="url(#ytViewsGrad)"
