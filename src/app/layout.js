@@ -1,11 +1,4 @@
-import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
-
-const plusJakarta = Plus_Jakarta_Sans({ 
-  variable: "--font-plus-jakarta", 
-  subsets: ["latin"],
-  weight: ['300', '400', '500', '600', '700']
-});
 
 export const metadata = {
   title: "Skilizee Edu — Educational Content Engine",
@@ -14,7 +7,15 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${plusJakarta.variable} font-sans h-full antialiased`} style={{ colorScheme: "light" }}>
+    <html lang="en" className="font-sans h-full antialiased" style={{ colorScheme: "light" }}>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+        />
+      </head>
       <body className="h-full overflow-hidden flex flex-col bg-[var(--bg)] text-[var(--txt)]">{children}</body>
     </html>
   );

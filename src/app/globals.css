@@ -55,6 +55,7 @@
   --txt-muted: #94A3B8;
   --txt-inverted: #FFFFFF;
 
+  --font-plus-jakarta: "Plus Jakarta Sans";
   --font-sans: var(--font-plus-jakarta), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
