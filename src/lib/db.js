@@ -2,53 +2,44 @@ import fs from "fs";
 import path from "path";
 import { getApps, initializeApp, cert, getApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import {
+  hashPassword,
+  checkUserPassword,
+  toPublicUser,
+  LOGIN_POLICY,
+  lockRemainingMs,
+  nextFailureRecord,
+  throttleKey,
+} from "@/lib/auth/core";
 
 const LOCAL_DB_PATH = "e:/skilizee/users-db.json";
 
-const DEFAULT_USERS = [
-  {
-    email: "pa1@skillizee.io",
-    password: "Admin@123",
-    roles: ["linkedin", "social_media", "podcast", "admin"],
-    isAdmin: true,
-    name: "Primary Admin"
-  },
-  {
-    email: "pa2@skillizee.io",
-    password: "Admin@123",
-    roles: ["linkedin", "social_media", "podcast", "admin"],
-    isAdmin: true,
-    name: "System Admin"
-  },
-  {
-    email: "linkedin@skillizee.io",
-    password: "User@123",
-    roles: ["linkedin"],
-    isAdmin: false,
-    name: "LinkedIn Manager"
-  },
-  {
-    email: "social@skillizee.io",
-    password: "User@123",
-    roles: ["social_media"],
-    isAdmin: false,
-    name: "Social Media Manager"
-  },
-  {
-    email: "both@skillizee.io",
-    password: "User@123",
-    roles: ["linkedin", "social_media"],
-    isAdmin: false,
-    name: "Campaign Manager"
-  },
-  {
-    email: "podcast@skillizee.io",
-    password: "User@123",
-    roles: ["podcast"],
-    isAdmin: false,
-    name: "Podcast Manager"
-  }
-];
+// System administrators that cannot be deleted from the admin panel.
+const PROTECTED_ADMINS = ["pa1@skillizee.io", "pa2@skillizee.io"];
+
+/**
+ * Optional bootstrap admin from BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD,
+ * created only if that email is missing from the store (fresh Firestore, or
+ * local dev). No credentials live in source; an existing user is never overwritten.
+ */
+function bootstrapUsers() {
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase().trim();
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!email || !password) return [];
+  return [
+    {
+      email,
+      // Plaintext kept alongside the hash for the sibling tools — see checkUserPassword.
+      password,
+      passwordHash: hashPassword(password),
+      roles: ["linkedin", "social_media", "podcast", "admin"],
+      isAdmin: true,
+      name: "Administrator",
+    },
+  ];
+}
+
+const DEFAULT_USERS = bootstrapUsers();
 
 // Initialize Firestore
 let firestoreDb = null;
@@ -170,6 +161,11 @@ export async function saveUser(user) {
     email: normalizedEmail,
     updatedAt: new Date().toISOString()
   };
+  // A new password always gets a fresh hash. The plaintext field is still
+  // written because the LinkedIn and Podcast tools read it.
+  if (typeof user.password === "string" && user.password) {
+    updatedUser.passwordHash = hashPassword(user.password);
+  }
 
   if (firestoreDb) {
     try {
@@ -199,7 +195,7 @@ export async function deleteUser(email) {
   const normalizedEmail = email.toLowerCase().trim();
 
   // Prevent deleting the main admin
-  if (normalizedEmail === "pa2@skillizee.io" || normalizedEmail === "pa1@skillizee.io") {
+  if (PROTECTED_ADMINS.includes(normalizedEmail)) {
     throw new Error("Cannot delete system administrator");
   }
 
@@ -220,15 +216,91 @@ export async function deleteUser(email) {
   return true;
 }
 
+/** Full user record (including credential fields) — server-side use only. */
+export async function getUserByEmail(email) {
+  if (!email || typeof email !== "string") return null;
+  const normalizedEmail = email.toLowerCase().trim();
+  const users = await getUsers();
+  return users.find(u => u.email?.toLowerCase() === normalizedEmail) || null;
+}
+
+/** @returns the public user record (no credential fields), or null. */
 export async function authenticate(email, password) {
   if (!email || !password) return null;
-  const normalizedEmail = email.toLowerCase().trim();
 
-  const users = await getUsers();
-  const user = users.find(u => u.email.toLowerCase() === normalizedEmail && u.password === password);
-  if (!user) return null;
+  const user = await getUserByEmail(email);
+  const { ok, refreshHash } = checkUserPassword(user, password);
+  if (!ok) return null;
 
-  // Return user without password for safety
-  const { password: _, ...safeUser } = user;
-  return safeUser;
+  if (refreshHash) {
+    // Backfill or re-sync the hash; the plaintext field is left untouched.
+    await saveUser({ email: user.email, passwordHash: hashPassword(password) }).catch((err) =>
+      console.error("[Auth] passwordHash backfill failed:", err.message)
+    );
+  }
+
+  return toPublicUser(user);
+}
+
+// ─── Login throttling ────────────────────────────────────────────────────────
+// Persisted in Firestore so the count survives serverless instance recycling;
+// in-memory fallback for local dev. Read-modify-write is not transactional, so
+// a burst of parallel guesses can undercount slightly — acceptable for a lockout.
+
+const LOGIN_ATTEMPTS_COLLECTION = "login_attempts";
+const memoryAttempts = new Map();
+
+async function readAttempt(id) {
+  if (firestoreDb) {
+    try {
+      const doc = await firestoreDb.collection(LOGIN_ATTEMPTS_COLLECTION).doc(id).get();
+      return doc.exists ? doc.data() : null;
+    } catch (err) {
+      console.error("[Auth] Firestore read failed for login attempts:", err.message);
+    }
+  }
+  return memoryAttempts.get(id) || null;
+}
+
+async function writeAttempt(id, record) {
+  memoryAttempts.set(id, record);
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection(LOGIN_ATTEMPTS_COLLECTION).doc(id).set(record);
+  } catch (err) {
+    console.error("[Auth] Firestore save failed for login attempts:", err.message);
+  }
+}
+
+async function clearAttempt(id) {
+  memoryAttempts.delete(id);
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection(LOGIN_ATTEMPTS_COLLECTION).doc(id).delete();
+  } catch (err) {
+    console.error("[Auth] Firestore delete failed for login attempts:", err.message);
+  }
+}
+
+function attemptKeys(email, ip) {
+  const keys = [{ id: throttleKey("email", email), max: LOGIN_POLICY.maxPerEmail }];
+  if (ip) keys.push({ id: throttleKey("ip", ip), max: LOGIN_POLICY.maxPerIp });
+  return keys;
+}
+
+/** Milliseconds until this email/IP may try again (0 = allowed). */
+export async function getLoginLockMs(email, ip) {
+  const records = await Promise.all(attemptKeys(email, ip).map((k) => readAttempt(k.id)));
+  return Math.max(0, ...records.map((r) => lockRemainingMs(r)));
+}
+
+export async function recordLoginFailure(email, ip) {
+  await Promise.all(
+    attemptKeys(email, ip).map(async (k) => writeAttempt(k.id, nextFailureRecord(await readAttempt(k.id), k.max)))
+  );
+}
+
+/** On success, forget this email's failures. The IP count expires on its own. */
+export async function clearLoginFailures(email) {
+  await clearAttempt(throttleKey("email", email));
 }

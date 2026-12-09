@@ -37,6 +37,19 @@ Access is role-gated (`linkedin`, `social_media`, `podcast`, `admin`) against a
 user store shared with the sibling LinkedIn and Podcast tools. `AccessDenied.jsx`
 links across to them via `NEXT_PUBLIC_*_URL`.
 
+**Auth is server-side.** Login sets an httpOnly HMAC-signed cookie
+(`SESSION_SECRET`, `src/lib/auth/session.js`). `src/proxy.js` rejects every
+`/api/*` request without a session, except the endpoints that carry their own
+credential. Those are listed in `isPublicApiRequest()` (`src/lib/auth/core.js`):
+login, SSO exchange, cron, and the OAuth callback. A new route is protected
+automatically. A route that writes to Meta or to the user store must also call
+`requireSession(req)` itself. Never take identity from a header or the request
+body, and never return `password`/`passwordHash` (use `toPublicUser`). The
+plaintext `password` field still exists only because the sibling tools read it;
+`passwordHash` is kept in step with it. Links to sibling tools go through
+`openSiblingApp()`, which sends a 60-second signed token (`docs/sso-token.md`).
+Run `npm test` after touching any of this.
+
 ## Five Invariants
 
 Violating any of these breaks the tool quietly — no error, just wrong data.

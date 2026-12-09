@@ -122,6 +122,15 @@ export function parseOAuthState(state) {
   return resolveAccountId(state.split(STATE_DELIMITER)[0]);
 }
 
+/** httpOnly cookie holding the nonce that GET /api/meta/auth put into `state`. */
+export const OAUTH_NONCE_COOKIE = "meta_oauth_nonce";
+
+/** The CSRF nonce from an OAuth `state` value ("" when absent). */
+export function parseOAuthNonce(state) {
+  if (!state || typeof state !== "string") return "";
+  return state.split(STATE_DELIMITER)[1] || "";
+}
+
 /**
  * Get the OAuth login URL for Meta.
  */

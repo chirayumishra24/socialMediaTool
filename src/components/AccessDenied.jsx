@@ -1,6 +1,7 @@
 "use client";
 
 import { useAuth } from "@/lib/AuthContext";
+import { openSiblingApp } from "@/lib/sso-client";
 import { AlertTriangle, LogOut, ArrowRight, ShieldAlert, Sparkles, MessageSquare, Radio } from "lucide-react";
 
 const LinkedInIcon = (props) => (
@@ -69,13 +70,15 @@ export default function AccessDenied() {
             <div className="grid gap-3">
               {allowedApps.map((app) => {
                 const Icon = app.icon;
-                const ssoToken = typeof window !== "undefined" ? localStorage.getItem("skilizee_sso") : "";
-                const redirectUrl = ssoToken ? `${app.url}?sso=${ssoToken}` : app.url;
 
                 return (
                   <a
                     key={app.id}
-                    href={redirectUrl}
+                    href={app.url}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openSiblingApp(app.url);
+                    }}
                     className="flex items-center justify-between p-5 bg-slate-50 hover:bg-slate-100/70 border border-slate-100 hover:border-slate-200 rounded-2xl group transition-all"
                   >
                     <div className="flex items-center gap-4">

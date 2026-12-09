@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useAuth } from "@/lib/AuthContext";
 import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 
 export default function AdminPanel() {
   const toast = useToast();
-  const { user } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -35,11 +33,8 @@ export default function AdminPanel() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/users", {
-        headers: {
-          "x-admin-email": user?.email || ""
-        }
-      });
+      // Identity comes from the session cookie, not a request header.
+      const res = await fetch("/api/admin/users");
       if (!res.ok) {
         const errData = await res.json();
         throw new Error(errData.error || "Failed to fetch users");
@@ -78,7 +73,7 @@ export default function AdminPanel() {
   const startEdit = (editingUser) => {
     setIsEditing(true);
     setEmail(editingUser.email);
-    setPassword(editingUser.password || "");
+    setPassword(""); // blank keeps the current password
     setName(editingUser.name || "");
     setRoles({
       linkedin: editingUser.roles.includes("linkedin"),
@@ -92,8 +87,8 @@ export default function AdminPanel() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError("Email and Password are required.");
+    if (!email || (!isEditing && !password)) {
+      setError(isEditing ? "Email is required." : "Email and Password are required.");
       return;
     }
 
@@ -111,7 +106,6 @@ export default function AdminPanel() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-email": user?.email || ""
         },
         body: JSON.stringify({
           email,
@@ -150,9 +144,6 @@ export default function AdminPanel() {
     try {
       const res = await fetch(`/api/admin/users?email=${encodeURIComponent(deleteEmail)}`, {
         method: "DELETE",
-        headers: {
-          "x-admin-email": user?.email || ""
-        }
       });
 
       if (!res.ok) {
@@ -262,8 +253,9 @@ export default function AdminPanel() {
                   <Lock className="w-4 h-4" />
                 </span>
                 <input
-                  type="text"
-                  placeholder="User@123"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={isEditing ? "Leave blank to keep current password" : "Set a password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-100 focus:border-[#0F2942]/30 focus:bg-white rounded-xl text-sm font-semibold text-slate-800 placeholder-slate-400 outline-none transition-all"
@@ -344,7 +336,7 @@ export default function AdminPanel() {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-100">
                   <th className="px-5 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Member</th>
-                  <th className="px-5 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Credentials</th>
+                  <th className="px-5 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Password</th>
                   <th className="px-5 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Permissions</th>
                   <th className="px-5 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Actions</th>
                 </tr>
@@ -358,9 +350,9 @@ export default function AdminPanel() {
                         <div className="text-xs text-slate-400 font-medium mt-0.5">{u.email}</div>
                       </td>
                       <td className="px-5 py-4">
-                        <code className="px-2.5 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-xs font-black text-slate-600 font-mono">
-                          {u.password}
-                        </code>
+                        <span className="text-xs font-semibold text-slate-400" aria-label="Password hidden">
+                          ••••••••
+                        </span>
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex flex-wrap gap-1">

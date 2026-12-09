@@ -4,110 +4,94 @@ import { createContext, useContext, useState, useEffect } from "react";
 
 const AuthContext = createContext(null);
 
+/**
+ * The session lives in an httpOnly cookie set by the server; this context only
+ * mirrors the public user record from /api/auth/me. Nothing credential-like is
+ * kept in localStorage.
+ */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const handleSSOAndLoad = async () => {
-      if (typeof window !== "undefined") {
-        const params = new URLSearchParams(window.location.search);
-        const ssoToken = params.get("sso");
+    const bootstrap = async () => {
+      // Older builds kept the user and base64(email:password) in localStorage.
+      localStorage.removeItem("skilizee_user");
+      localStorage.removeItem("skilizee_sso");
+
+      const url = new URL(window.location.href);
+      const ssoToken = url.searchParams.get("sso_token");
+      const legacySso = url.searchParams.get("sso");
+      if (ssoToken || legacySso) {
+        url.searchParams.delete("sso_token");
+        url.searchParams.delete("sso");
+        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+      }
+
+      try {
         if (ssoToken) {
-          try {
-            const decoded = atob(ssoToken);
-            const [email, password] = decoded.split(":");
-            if (email && password) {
-              await login(email, password);
-              const cleanUrl = window.location.pathname + window.location.search.replace(/[\?&]sso=[^&]+/, "").replace(/^&/, "?");
-              window.history.replaceState({}, document.title, cleanUrl);
-              setLoading(false);
-              return;
-            }
-          } catch (e) {
-            console.error("SSO authentication failed:", e);
+          await postForUser("/api/auth/sso", { token: ssoToken });
+          return;
+        }
+        if (legacySso) {
+          // Sibling tools that have not moved to sso_token still send
+          // base64(email:password). Accept it, but never store it.
+          const decoded = atob(legacySso);
+          const sep = decoded.indexOf(":");
+          if (sep > 0) {
+            await login(decoded.slice(0, sep), decoded.slice(sep + 1));
+            return;
           }
         }
+      } catch (e) {
+        console.error("SSO sign-in failed:", e.message);
       }
 
-      const savedUser = localStorage.getItem("skilizee_user");
-      if (savedUser) {
-        try {
-          setUser(JSON.parse(savedUser));
-        } catch (e) {
-          console.error("Error parsing saved user session:", e);
-          localStorage.removeItem("skilizee_user");
-        }
-      }
-      setLoading(false);
+      await loadCurrentUser();
     };
 
-    handleSSOAndLoad();
+    bootstrap().finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const login = async (email, password) => {
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+  const postForUser = async (endpoint, body) => {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || "Sign-in failed");
+    }
+    setUser(data.user);
+    return data.user;
+  };
 
+  /** Sync with the server session; signs the UI out if the cookie is gone. */
+  const loadCurrentUser = async () => {
+    try {
+      const res = await fetch("/api/auth/me");
       const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        throw new Error(data.error || "Login failed");
-      }
-
-      if (data.success && data.user) {
-        setUser(data.user);
-        localStorage.setItem("skilizee_user", JSON.stringify(data.user));
-        localStorage.setItem("skilizee_sso", btoa(`${email}:${password}`));
-        return data.user;
-      } else {
-        throw new Error("Invalid response from login server");
-      }
+      setUser(res.ok && data.user ? data.user : null);
     } catch (err) {
-      throw err;
+      console.error("Error loading session:", err);
+      setUser(null);
     }
   };
 
-  const logout = () => {
+  const login = (email, password) => postForUser("/api/auth/login", { email, password });
+
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
-    localStorage.removeItem("skilizee_user");
-    localStorage.removeItem("skilizee_sso");
-    if (typeof window !== "undefined") {
-      window.location.href = "/?login=true";
-    }
+    window.location.href = "/?login=true";
   };
 
-  const refreshUser = async () => {
-    if (!user) return;
-    try {
-      // Re-fetch users list or profile to sync role updates
-      const res = await fetch("/api/admin/users", {
-        headers: {
-          "x-admin-email": user.email,
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const me = data.users.find(u => u.email.toLowerCase() === user.email.toLowerCase());
-        if (me) {
-          const { password: _, ...safeMe } = me;
-          setUser(safeMe);
-          localStorage.setItem("skilizee_user", JSON.stringify(safeMe));
-        }
-      }
-    } catch (err) {
-      console.error("Error refreshing user session:", err);
-    }
-  };
-
-  const hasAccess = user ? (user.roles.includes("social_media") || user.isAdmin) : false;
+  const hasAccess = user ? ((user.roles || []).includes("social_media") || user.isAdmin) : false;
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, hasAccess, refreshUser }}>
+    <AuthContext.Provider value={{ user, login, logout, loading, hasAccess, refreshUser: loadCurrentUser }}>
       {children}
     </AuthContext.Provider>
   );

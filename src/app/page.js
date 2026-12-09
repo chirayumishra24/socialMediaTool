@@ -123,6 +123,7 @@ import { AuthProvider, useAuth } from "@/lib/AuthContext";
 import { AccountProvider, useAccount } from "@/lib/AccountContext";
 import { ACCOUNT_IDS, ACCOUNTS } from "@/lib/accounts";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
+import { openSiblingApp } from "@/lib/sso-client";
 
 const TAB_BREADCRUMBS = {
   dashboard: { group: "Home", page: "Executive Dashboard", desc: "Real-time signals, performance metrics & AI recommendations" },
@@ -662,11 +663,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                   color="bg-[#0077b5]"
                   icon={Linkedin}
                   label="LinkedIn Tool"
-                  onClick={() => {
-                    const url = process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app";
-                    const sso = typeof window !== "undefined" ? localStorage.getItem("skilizee_sso") : null;
-                    window.location.href = sso ? `${url}?sso=${sso}` : url;
-                  }}
+                  onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app")}
                 />
                 <SocialIcon
                   color="bg-[#ff0000]"
@@ -678,11 +675,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                   color="bg-indigo-600"
                   icon={Mic}
                   label="Podcast Studio"
-                  onClick={() => {
-                    const url = process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/";
-                    const sso = typeof window !== "undefined" ? localStorage.getItem("skilizee_sso") : null;
-                    window.location.href = sso ? `${url}?sso=${sso}` : url;
-                  }}
+                  onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/")}
                 />
               </div>
             </div>
@@ -700,11 +693,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 color="bg-[#0077b5]"
                 icon={Linkedin}
                 label="LinkedIn Tool"
-                onClick={() => {
-                  const url = process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app";
-                  const sso = typeof window !== "undefined" ? localStorage.getItem("skilizee_sso") : null;
-                  window.location.href = sso ? `${url}?sso=${sso}` : url;
-                }}
+                onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app")}
               />
               <SocialIcon
                 size="sm"
@@ -718,11 +707,7 @@ function AppContent({ defaultTab = "dashboard" }) {
                 color="bg-indigo-600"
                 icon={Mic}
                 label="Podcast Studio"
-                onClick={() => {
-                  const url = process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/";
-                  const sso = typeof window !== "undefined" ? localStorage.getItem("skilizee_sso") : null;
-                  window.location.href = sso ? `${url}?sso=${sso}` : url;
-                }}
+                onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/")}
               />
             </div>
           )}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { uploadPublicMedia } from "@/lib/meta/media-upload";
 import { resolveAccountId } from "@/lib/accounts";
+import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,6 +16,9 @@ export const maxDuration = 60;
  * file chosen in the browser must be hosted before it can be published.
  */
 export async function POST(req) {
+  const auth = requireSession(req);
+  if (auth.response) return auth.response;
+
   try {
     const form = await req.formData().catch(() => null);
     if (!form) {

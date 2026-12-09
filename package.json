@@ -7,12 +7,14 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/**/*.test.mjs\"",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@google/genai": "^1.49.0",
+    "@skillizee/sentinel": "https://sentinel-gateway-zctfdop2bq-uc.a.run.app/sdk/skillizee-sentinel-latest.tgz",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "firebase-admin": "^14.1.0",

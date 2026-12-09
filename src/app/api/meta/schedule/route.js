@@ -7,6 +7,7 @@ import {
 } from "@/lib/meta/scheduler";
 import { validatePublishPayload } from "@/lib/meta/publisher";
 import { resolveAccountId } from "@/lib/accounts";
+import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,9 @@ export async function GET(req) {
       return NextResponse.json({ ok: true, executedCount: executed.length, executed });
     }
 
+    const auth = requireSession(req);
+    if (auth.response) return auth.response;
+
     const posts = await getScheduledPosts(accountId);
     return NextResponse.json({ ok: true, posts });
   } catch (error) {
@@ -61,6 +65,9 @@ export async function GET(req) {
  * anything accepted here is publishable when its slot comes up.
  */
 export async function POST(req) {
+  const auth = requireSession(req);
+  if (auth.response) return auth.response;
+
   try {
     const { caption, platforms, mediaUrl, scheduledAt, accountId } = await req.json().catch(() => ({}));
     const acctId = resolveAccountId(accountId);
@@ -112,6 +119,9 @@ export async function POST(req) {
  * Query: ?id=...
  */
 export async function DELETE(req) {
+  const auth = requireSession(req);
+  if (auth.response) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id") || "";

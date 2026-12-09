@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { publishToMultiplePlatforms, validatePublishPayload } from "@/lib/meta/publisher";
 import { resolveAccountId } from "@/lib/accounts";
+import { requireSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // IG publishing status polling can take some time
@@ -10,6 +11,9 @@ export const maxDuration = 60; // IG publishing status polling can take some tim
  * Body: { caption: string, platforms: string[], mediaUrl?: string }
  */
 export async function POST(req) {
+  const auth = requireSession(req);
+  if (auth.response) return auth.response;
+
   try {
     const { caption, platforms, mediaUrl, accountId } = await req.json().catch(() => ({}));
     const acctId = resolveAccountId(accountId);

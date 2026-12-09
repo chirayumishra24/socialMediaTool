@@ -1,82 +1,100 @@
 import { NextResponse } from "next/server";
-import { getUsers, saveUser, deleteUser } from "@/lib/db";
+import { getUsers, getUserByEmail, saveUser, deleteUser } from "@/lib/db";
+import { toPublicUser } from "@/lib/auth/core";
+import { requireSession } from "@/lib/auth/session";
 
-// Helper to verify if the requester is an admin
-async function verifyAdmin(req) {
-  const adminEmail = req.headers.get("x-admin-email");
-  if (!adminEmail) return false;
+export const dynamic = "force-dynamic";
 
-  const users = await getUsers();
-  const user = users.find(u => u.email.toLowerCase() === adminEmail.toLowerCase());
-  return user && user.isAdmin;
+/**
+ * The caller must hold an admin session AND still be an admin in the user
+ * store — the cookie's claim alone could be up to 12h stale.
+ */
+async function requireAdmin(req) {
+  const auth = requireSession(req, { admin: true });
+  if (auth.response) return auth;
+
+  const me = await getUserByEmail(auth.session.sub);
+  if (!me?.isAdmin) {
+    return { response: NextResponse.json({ ok: false, error: "Admin access required" }, { status: 403 }) };
+  }
+  return { session: auth.session };
 }
 
 export async function GET(req) {
   try {
-    const isAdmin = await verifyAdmin(req);
-    if (!isAdmin) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const auth = await requireAdmin(req);
+    if (auth.response) return auth.response;
 
-    const users = await getUsers();
-    return NextResponse.json({ success: true, users });
+    const users = (await getUsers()).map(toPublicUser);
+    return NextResponse.json({ ok: true, users });
   } catch (error) {
     console.error("Admin Users GET error:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
   }
 }
 
+/**
+ * Create or update a user. `password` is required for a new user and optional
+ * on update — omitted, the existing password is kept.
+ */
 export async function POST(req) {
   try {
-    const isAdmin = await verifyAdmin(req);
-    if (!isAdmin) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const auth = await requireAdmin(req);
+    if (auth.response) return auth.response;
 
     const body = await req.json().catch(() => ({}));
     const { email, password, name, roles, isAdmin: makeAdmin } = body;
 
-    if (!email || !password || !roles) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    if (!email || typeof email !== "string" || !roles) {
+      return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
     }
 
-    const saved = await saveUser({
-      email: email.toLowerCase().trim(),
-      password,
-      name: name || email.split("@")[0],
-      roles: Array.isArray(roles) ? roles : [roles],
-      isAdmin: !!makeAdmin
-    });
+    const normalizedEmail = email.toLowerCase().trim();
+    const existing = await getUserByEmail(normalizedEmail);
+    if (!existing && !password) {
+      return NextResponse.json({ ok: false, error: "Password is required for a new user" }, { status: 400 });
+    }
 
-    return NextResponse.json({ success: true, user: saved });
+    const update = {
+      email: normalizedEmail,
+      name: name || existing?.name || normalizedEmail.split("@")[0],
+      roles: Array.isArray(roles) ? roles : [roles],
+      isAdmin: !!makeAdmin,
+    };
+    if (password) update.password = password;
+
+    const saved = await saveUser(update);
+    return NextResponse.json({ ok: true, user: toPublicUser(saved) });
   } catch (error) {
     console.error("Admin Users POST error:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
   }
 }
 
 export async function DELETE(req) {
   try {
-    const isAdmin = await verifyAdmin(req);
-    if (!isAdmin) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
+    const auth = await requireAdmin(req);
+    if (auth.response) return auth.response;
 
-    const { searchParams } = new URL(req.url);
-    const email = searchParams.get("email");
-
+    const email = new URL(req.url).searchParams.get("email");
     if (!email) {
-      return NextResponse.json({ error: "Email is required" }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Email is required" }, { status: 400 });
+    }
+    if (email.toLowerCase().trim() === auth.session.sub.toLowerCase()) {
+      return NextResponse.json({ ok: false, error: "You cannot delete your own account" }, { status: 400 });
     }
 
-    if (email.toLowerCase() === "pa2@skillizee.io") {
-      return NextResponse.json({ error: "Cannot delete system administrator" }, { status: 400 });
+    try {
+      await deleteUser(email);
+    } catch (err) {
+      if (/system administrator/i.test(err.message)) {
+        return NextResponse.json({ ok: false, error: err.message }, { status: 400 });
+      }
+      throw err;
     }
-
-    await deleteUser(email);
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Admin Users DELETE error:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
   }
 }
