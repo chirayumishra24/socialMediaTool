@@ -29,7 +29,7 @@ import {
   Download,
   Check
 } from "lucide-react";
-import { saveAnalysis, useAnalysisHistory, setClientActiveStrategy, getClientActiveCalendar, checkStrategyCalendarAlignment } from "@/lib/storage";
+import { saveAnalysis, removeAnalysesForUsername, useAnalysisHistory, setClientActiveStrategy, getClientActiveCalendar, checkStrategyCalendarAlignment } from "@/lib/storage";
 import { useAccount } from "@/lib/AccountContext";
 import { useToast } from "@/components/ui/Toast";
 
@@ -164,17 +164,8 @@ export default function InstagramAnalyzer() {
             setError("");
             setManualMode(false);
 
-            // Clear matching username history entries from persistent storage
-            try {
-              const historyStr = localStorage.getItem(`${activeAccount.storagePrefix}_ig_analysis`);
-              if (historyStr) {
-                const history = JSON.parse(historyStr);
-                const filtered = history.filter(h => h.profile?.username?.toLowerCase() !== cleanUser);
-                localStorage.setItem(`${activeAccount.storagePrefix}_ig_analysis`, JSON.stringify(filtered));
-              }
-            } catch (histErr) {
-              console.error("[IG Analyzer] Error purging matching history cache:", histErr);
-            }
+            // Older audits of this profile are now stale — remove them for the whole team.
+            removeAnalysesForUsername(cleanUser, activeAccount.storagePrefix);
           }
         } catch (e) {
           console.error("[IG Analyzer] Error parsing cache:", e);

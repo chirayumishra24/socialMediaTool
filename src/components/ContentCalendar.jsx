@@ -78,6 +78,11 @@ const META_STATUS_LABEL = {
   failed: "failed",
 };
 
+/** Identity of a calendar idea: its date plus the start of its topic. */
+function entryKey(entry) {
+  return `${entry?.date}_${entry?.topic?.slice(0, 20)}`;
+}
+
 // ─── Helper: format date for display ───────────────────────────
 function fmtDate(dateStr) {
   if (!dateStr) return "";
@@ -162,26 +167,62 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
   // Load cached AI calendar on mount
   useEffect(() => {
     fetchMetaScheduled();
+    const legacyEditsKey = `${activeAccount.storagePrefix}_calendar_edits`;
     fetch(`/api/meta/calendar?accountId=${activeAccount.id}`)
       .then((r) => r.json())
       .then((data) => {
-        if (data.calendar) {
-          setAiCalendar(data.calendar);
-          setClientActiveCalendar(data.calendar, activeAccount.storagePrefix);
-        }
+        if (!data.calendar) return;
+        setAiCalendar(data.calendar);
+        setClientActiveCalendar(data.calendar, activeAccount.storagePrefix);
+
+        // Edits used to be kept only in this browser. Apply any that are left
+        // to the shared calendar once, then drop the local copy.
+        let legacy = {};
+        try { legacy = JSON.parse(localStorage.getItem(legacyEditsKey) || "{}") || {}; } catch {}
+        if (Object.keys(legacy).length === 0) return;
+        const entries = (data.calendar.calendar || []).map((e) => {
+          const edit = legacy[entryKey(e)];
+          return edit ? (({ _key, ...rest }) => rest)({ ...e, ...edit }) : e;
+        });
+        persistCalendar({ ...data.calendar, calendar: entries }, data.calendar, "Your earlier edits are now shared with the team.")
+          .then((saved) => { if (saved) localStorage.removeItem(legacyEditsKey); });
       })
       .catch(() => {});
-
-    // Load edits from localStorage
-    try {
-      const saved = JSON.parse(localStorage.getItem(`${activeAccount.storagePrefix}_calendar_edits`) || "{}");
-      if (saved && Object.keys(saved).length > 0) {
-        setCalendarEdits(saved);
-      }
-    } catch {}
+    // persistCalendar is recreated each render; it only needs the values passed to it here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchMetaScheduled, activeAccount.id, activeAccount.storagePrefix]);
 
-  const [calendarEdits, setCalendarEdits] = useState({});
+  /**
+   * Save an edited calendar for the whole team. Shows the change at once and
+   * rolls it back if the server refuses (e.g. the calendar changed meanwhile).
+   * @returns {Promise<boolean>} saved
+   */
+  const persistCalendar = async (updated, base, successMessage) => {
+    setAiCalendar(updated);
+    setClientActiveCalendar(updated, activeAccount.storagePrefix);
+    try {
+      const res = await fetch("/api/meta/calendar", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: activeAccount.id, calendar: updated, baseCachedAt: base?.cachedAt || "" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `Save failed (HTTP ${res.status})`);
+      setAiCalendar(data.calendar);
+      setClientActiveCalendar(data.calendar, activeAccount.storagePrefix);
+      if (data.shared === false) {
+        toast.warning("Saved on This Server Only", "Firestore isn't configured, so teammates won't see this edit and it may be lost on restart.");
+      } else if (successMessage) {
+        toast.success("Calendar Updated", successMessage);
+      }
+      return true;
+    } catch (err) {
+      setAiCalendar(base);
+      setClientActiveCalendar(base, activeAccount.storagePrefix);
+      toast.error("Edit Not Saved", err.message);
+      return false;
+    }
+  };
 
   // ─── Compute date range for generation ─────────────────────────
   const getGenerationRange = () => {
@@ -230,7 +271,6 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
       setAiCalendar(data.calendar);
       setClientActiveCalendar(data.calendar, activeAccount.storagePrefix);
       setShowInsights(true);
-      setCalendarEdits({});
       localStorage.removeItem(`${activeAccount.storagePrefix}_calendar_edits`);
 
       // A calendar built on missing inputs reads as generic. Say so, rather
@@ -335,43 +375,22 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
   // ─── Delete AI Entry from Calendar ─────────────────────────────
   const handleDeleteAiEntry = (entry) => {
     if (!entry || !aiCalendar?.calendar) return;
-    const key = `${entry.date}_${entry.topic?.slice(0, 20)}`;
-    const filtered = aiCalendar.calendar.filter((e) => {
-      const eKey = `${e.date}_${e.topic?.slice(0, 20)}`;
-      return eKey !== key;
-    });
-    const updatedCal = { ...aiCalendar, calendar: filtered };
-    setAiCalendar(updatedCal);
-    setClientActiveCalendar(updatedCal, activeAccount.storagePrefix);
+    const key = entryKey(entry);
+    const filtered = aiCalendar.calendar.filter((e) => entryKey(e) !== key);
     setSelectedEntry(null);
-    toast.info("Idea Discarded", "Calendar entry was removed.");
+    persistCalendar({ ...aiCalendar, calendar: filtered }, aiCalendar, "Idea discarded for the whole team.");
   };
 
   // ─── Save edited entry ─────────────────────────────────────────
   const handleSaveEdit = (edited) => {
-    if (!edited?.date) return;
-    const key = `${edited.date}_${edited.topic?.slice(0, 20)}`;
-    const newEdits = { ...calendarEdits, [key]: edited };
-    setCalendarEdits(newEdits);
-    localStorage.setItem(`${activeAccount.storagePrefix}_calendar_edits`, JSON.stringify(newEdits));
-
-    // Update in aiCalendar state too
-    if (aiCalendar?.calendar) {
-      const updatedCal = aiCalendar.calendar.map((e) => {
-        const eKey = `${e.date}_${e.topic?.slice(0, 20)}`;
-        return eKey === key ? { ...e, ...edited } : e;
-      });
-      setAiCalendar({ ...aiCalendar, calendar: updatedCal });
-    }
-
+    if (!edited?.date || !aiCalendar?.calendar) return;
+    // Match on the entry as it was when editing started — the edit may change its date or topic.
+    const { _key, ...entry } = edited;
+    const key = _key || entryKey(entry);
+    const updated = aiCalendar.calendar.map((e) => (entryKey(e) === key ? { ...e, ...entry } : e));
     setEditingEntry(null);
-    setSelectedEntry(edited);
-  };
-
-  // ─── Get entry with edits applied ──────────────────────────────
-  const getEditedEntry = (entry) => {
-    const key = `${entry.date}_${entry.topic?.slice(0, 20)}`;
-    return calendarEdits[key] ? { ...entry, ...calendarEdits[key] } : entry;
+    setSelectedEntry(entry);
+    persistCalendar({ ...aiCalendar, calendar: updated }, aiCalendar, "Edit saved for the whole team.");
   };
 
   // ─── Combine all calendar items ────────────────────────────────
@@ -397,8 +416,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
       fullPost: post,
     }));
 
-    const ai = (aiCalendar?.calendar || []).map((entry, i) => {
-      const edited = getEditedEntry(entry);
+    const ai = (aiCalendar?.calendar || []).map((edited, i) => {
       return {
         id: `ai_${edited.date}_${i}`,
         title: edited.topic || "AI Suggestion",
@@ -413,7 +431,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
     });
 
     return [...local, ...meta, ...ai];
-  }, [items, metaScheduled, aiCalendar, calendarEdits]);
+  }, [items, metaScheduled, aiCalendar]);
 
   // ─── Month grid helpers ────────────────────────────────────────
   const getDaysInMonth = (date) => {
@@ -871,7 +889,7 @@ export default function ContentCalendar({ onSelectPost, onStartResearch }) {
               {/* Action Buttons Row */}
               <div className="flex items-center gap-2 flex-wrap">
                 <button
-                  onClick={() => setEditingEntry({ ...selectedEntry })}
+                  onClick={() => setEditingEntry({ ...selectedEntry, _key: entryKey(selectedEntry) })}
                   className="flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition-all cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" /> Edit

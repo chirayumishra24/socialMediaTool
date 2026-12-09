@@ -119,6 +119,7 @@ import Login from "@/components/Login";
 import AccessDenied from "@/components/AccessDenied";
 import LandingPage from "@/components/LandingPage";
 import CommandPalette from "@/components/CommandPalette";
+import SyncStatus from "@/components/SyncStatus";
 import { AuthProvider, useAuth } from "@/lib/AuthContext";
 import { AccountProvider, useAccount } from "@/lib/AccountContext";
 import { ACCOUNT_IDS, ACCOUNTS } from "@/lib/accounts";
@@ -782,6 +783,7 @@ function AppContent({ defaultTab = "dashboard" }) {
 
           {/* Header Action Tools */}
           <div className="flex items-center gap-3 self-end sm:self-auto">
+            <SyncStatus account={activeAccount} />
             {/* Quick Action "+ Create" Dropdown */}
             <div className="relative">
               <button

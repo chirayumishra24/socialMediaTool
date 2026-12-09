@@ -81,9 +81,24 @@ by the next request. Persist through Firestore, with an in-memory fallback:
 follow the same shape — copy it, don't invent a new one.
 
 Collections: `skilizee_users`, `meta_tokens`, `scheduled_posts`,
-`analytics_snapshots`, `post_performance_log`, `content_calendars`.
+`analytics_snapshots`, `post_performance_log`, `content_calendars`,
+`workflow_items`, `login_attempts`.
 Firestore rejects `undefined` — strip it (`JSON.parse(JSON.stringify(x))`)
 before writing.
+
+**Team workflow data is shared, with localStorage as the cache.** Research,
+scripts and their approval status, Instagram audits and saved strategies live
+in `workflow_items` (doc id `<accountId>__<kind>__<itemId>`, range-scanned).
+`storage.js` keeps its synchronous API: every mutation writes localStorage *and*
+queues the item in `<prefix>_sync_outbox`; `workflow-sync.js` (mounted by the
+header's `SyncStatus`) pushes the outbox and pulls on load, focus and every 60s.
+Rules in `workflow-merge.js`: newest `updatedAt` wins per item, deletes are
+tombstones, browser-only items are uploaded on first sync. **A new mutation in
+`storage.js` must call `enqueueWorkflowWrite`**, or it stays on one device. There
+is deliberately no in-memory fallback: without Firestore `/api/workflow` returns
+503 `shared_storage_unavailable` and the header says "This device only".
+Calendar edits are saved with `PUT /api/meta/calendar`, guarded by the
+`cachedAt` the edit was made on (409 if the calendar changed meanwhile).
 
 `strategy-context.js` is deliberately in-memory: it is a same-request prompt
 cache, not storage. Read the durable store first, fall back to it.

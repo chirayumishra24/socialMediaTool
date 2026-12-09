@@ -58,6 +58,48 @@ function genId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// ═══ SHARED WORKFLOW (sync with Firestore via src/lib/workflow-sync.js) ═══
+// localStorage is the cache the UI reads synchronously. Every change is also
+// put in a per-account outbox, which the sync engine sends to /api/workflow.
+// The outbox lives in localStorage, so a change made offline (or before the
+// sync engine starts) is not lost.
+
+const WORKFLOW_KEY_SUFFIX = { research: "research", content: "content", analysis: "ig_analysis", strategy: "saved_strategies" };
+export const WORKFLOW_WRITE_EVENT = "skilizee-workflow-write";
+
+const outboxKey = (prefix) => `${prefix}_sync_outbox`;
+
+export function readWorkflowList(prefix, kind) {
+  return readJSON(`${prefix}_${WORKFLOW_KEY_SUFFIX[kind]}`);
+}
+
+/** Replace a cached list; returns false (and notifies nobody) when nothing changed. */
+export function writeWorkflowList(prefix, kind, items) {
+  const key = `${prefix}_${WORKFLOW_KEY_SUFFIX[kind]}`;
+  if (!canUseStorage() || JSON.stringify(items) === (localStorage.getItem(key) || "[]")) return false;
+  writeJSON(key, items);
+  return true;
+}
+
+export function readOutbox(prefix) {
+  return readJSON(outboxKey(prefix));
+}
+
+export function writeOutbox(prefix, entries) {
+  writeJSON(outboxKey(prefix), entries);
+}
+
+/** Queue one item (or tombstone) for the server. The newest version per id wins. */
+export function enqueueWorkflowWrite(prefix, kind, item) {
+  if (!canUseStorage() || !item?.id) return;
+  const outbox = readOutbox(prefix).filter((e) => !(e.kind === kind && e.item?.id === item.id));
+  outbox.push({ kind, item });
+  writeOutbox(prefix, outbox);
+  window.dispatchEvent(new CustomEvent(WORKFLOW_WRITE_EVENT, { detail: { prefix } }));
+}
+
+const deletedMarker = (id) => ({ id, deleted: true, updatedAt: new Date().toISOString() });
+
 export function subscribeToStorage(callback) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(STORAGE_EVENT, callback);
@@ -98,6 +140,7 @@ export function saveResearch(data, prefix = "skilizee") {
   
   if (all.length > 50) all.length = 50;
   writeJSON(keys.research, all);
+  enqueueWorkflowWrite(prefix, "research", entry);
   return entry;
 }
 
@@ -120,6 +163,7 @@ export function updateResearchStatus(id, status, prefix = "skilizee") {
     all[index].status = status;
     all[index].updatedAt = new Date().toISOString();
     writeJSON(keys.research, all);
+    enqueueWorkflowWrite(prefix, "research", all[index]);
   }
 }
 
@@ -145,6 +189,7 @@ export function saveContent(data, prefix = "skilizee") {
   
   if (all.length > 100) all.length = 100;
   writeJSON(keys.content, all);
+  enqueueWorkflowWrite(prefix, "content", entry);
   
   // Link to research if possible
   if (entry.metadata?.researchId) {
@@ -153,7 +198,9 @@ export function saveContent(data, prefix = "skilizee") {
     if (rIndex >= 0) {
       const r = research[rIndex];
       r.relatedContentIds = [...new Set([...(r.relatedContentIds || []), entry.id])];
+      r.updatedAt = new Date().toISOString();
       writeJSON(keys.research, research);
+      enqueueWorkflowWrite(prefix, "research", r);
     }
   }
   
@@ -179,6 +226,7 @@ export function updateContentBody(id, script, prefix = "skilizee") {
     all[index].script = script;
     all[index].updatedAt = new Date().toISOString();
     writeJSON(keys.content, all);
+    enqueueWorkflowWrite(prefix, "content", all[index]);
   }
 }
 
@@ -191,6 +239,7 @@ export function updateContentTracking(id, trackingData, prefix = "skilizee") {
     all[index].performance = { ...(all[index].performance || {}), ...(trackingData.performance || {}) };
     all[index].updatedAt = new Date().toISOString();
     writeJSON(keys.content, all);
+    enqueueWorkflowWrite(prefix, "content", all[index]);
     return all[index];
   }
   return null;
@@ -318,6 +367,8 @@ export function saveAnalysis(data, prefix = "skilizee") {
   
   const existingIndex = all.findIndex(a => a.id === entry.id || a.profile?.username === entry.profile?.username);
   if (existingIndex >= 0) {
+    const replacedId = all[existingIndex].id;
+    if (replacedId && replacedId !== entry.id) enqueueWorkflowWrite(prefix, "analysis", deletedMarker(replacedId));
     all[existingIndex] = entry;
   } else {
     all.unshift(entry);
@@ -325,6 +376,7 @@ export function saveAnalysis(data, prefix = "skilizee") {
   
   if (all.length > 20) all.length = 20; // Cap at 20 historical audits
   writeJSON(keys.ig_analysis, all);
+  enqueueWorkflowWrite(prefix, "analysis", entry);
   return entry;
 }
 
@@ -339,6 +391,19 @@ export function useAnalysisHistory(prefix = "skilizee") {
   return useMemo(() => parseArraySnapshot(rawValue), [rawValue]);
 }
 
+/** Remove saved audits of one profile, for everyone (used when fresher profile data arrives). */
+export function removeAnalysesForUsername(username, prefix = "skilizee") {
+  const keys = getKeys(prefix);
+  const target = String(username || "").toLowerCase();
+  const all = getAnalysisHistory(prefix);
+  const keep = all.filter((a) => a.profile?.username?.toLowerCase() !== target);
+  if (keep.length === all.length) return;
+  writeJSON(keys.ig_analysis, keep);
+  for (const a of all) {
+    if (a.profile?.username?.toLowerCase() === target && a.id) enqueueWorkflowWrite(prefix, "analysis", deletedMarker(a.id));
+  }
+}
+
 export function saveStrategy(data, prefix = "skilizee") {
   const keys = getKeys(prefix);
   const all = getSavedStrategies(prefix);
@@ -351,6 +416,7 @@ export function saveStrategy(data, prefix = "skilizee") {
   all.unshift(entry);
   if (all.length > 30) all.length = 30;
   writeJSON(keys.strategies, all);
+  enqueueWorkflowWrite(prefix, "strategy", entry);
   return entry;
 }
 
@@ -369,6 +435,7 @@ export function deleteStrategy(id, prefix = "skilizee") {
   const keys = getKeys(prefix);
   const all = getSavedStrategies(prefix).filter(s => s.id !== id);
   writeJSON(keys.strategies, all);
+  enqueueWorkflowWrite(prefix, "strategy", deletedMarker(id));
 }
 
 // ═══ ACTIVE STRATEGY & CALENDAR CONTEXT (Client-side) ═══

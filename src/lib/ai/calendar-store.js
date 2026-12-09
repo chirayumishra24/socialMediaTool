@@ -86,6 +86,54 @@ export async function saveCalendar(calendar, accountId, requestOptions = null) {
   return record;
 }
 
+export class CalendarConflict extends Error {
+  constructor(message) {
+    super(message);
+    this.code = "calendar_conflict";
+  }
+}
+
+/**
+ * Save a user-edited calendar (an idea edited or discarded), but only if the
+ * stored calendar is still the one the user loaded — identified by its
+ * `cachedAt`. Otherwise a teammate's edit, or a regenerated calendar, would be
+ * silently overwritten by an older copy.
+ *
+ * @param {object} calendar — the full edited calendar
+ * @param {string} baseCachedAt — `cachedAt` of the calendar the edit was made on
+ * @returns {Promise<{ record: object, shared: boolean }>} shared = persisted to Firestore
+ */
+export async function saveCalendarEdit(calendar, accountId, baseCachedAt) {
+  assertAccountId(accountId, "saveCalendarEdit");
+  if (!calendar || !Array.isArray(calendar.calendar)) throw new Error("A calendar with entries is required");
+
+  const build = (stored) => {
+    if (!stored) throw new CalendarConflict("There is no saved calendar to edit. Generate one first.");
+    if (stored.cachedAt !== baseCachedAt) {
+      throw new CalendarConflict("The calendar changed since you opened it (regenerated or edited by a teammate). Reload to see the latest, then make your edit again.");
+    }
+    const { accountId: _a, cachedAt: _c, requestOptions: _r, ...content } = calendar;
+    return sanitize({ ...content, accountId, cachedAt: new Date().toISOString(), requestOptions: stored.requestOptions || null });
+  };
+
+  const db = await getFirestore();
+  if (db) {
+    const ref = db.collection(CALENDAR_COLLECTION).doc(accountId);
+    const record = await db.runTransaction(async (tx) => {
+      const doc = await tx.get(ref);
+      const next = build(doc.exists ? doc.data() : null);
+      tx.set(ref, next);
+      return next;
+    });
+    memoryCalendars[accountId] = record;
+    return { record, shared: true };
+  }
+
+  const record = build(memoryCalendars[accountId] || null);
+  memoryCalendars[accountId] = record;
+  return { record, shared: false };
+}
+
 /**
  * Load the most recently generated calendar for one account.
  * @param {string} accountId
