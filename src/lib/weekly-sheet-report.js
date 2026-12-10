@@ -110,8 +110,34 @@ export function buildWeeklySheetReport({
 
   const ytTotalSubscribers = ytV3?.channel?.subscribers ?? null;
   const ytWeeklyNetSubscribers = ytV2?.overview?.weekly?.netSubscribers ?? null;
+  const ytMonthlyNetSubscribers = ytV2?.overview?.totals?.netSubscribers ?? null;
   const igTotalFollowers = igOverview?.followers ?? null;
   const igWeeklyNetFollowers = igOverview?.followerGrowth?.weeklyGrowth ?? null;
+  const igMonthlyNetFollowers = igOverview?.followerGrowth?.monthlyGrowth ?? null;
+  const igWeeklyGrowthPct = igOverview?.followerGrowth?.weeklyGrowthPct ?? null;
+  const igMonthlyGrowthPct = igOverview?.followerGrowth?.monthlyGrowthPct ?? null;
+
+  const calcGrowthPct = (total, net) => {
+    if (total == null || net == null) return null;
+    const base = total - net;
+    return base > 0 ? (net / base) * 100 : null;
+  };
+  const ytWeeklyGrowthPct = calcGrowthPct(ytTotalSubscribers, ytWeeklyNetSubscribers);
+  const ytMonthlyGrowthPct = calcGrowthPct(ytTotalSubscribers, ytMonthlyNetSubscribers);
+  const fmtGrowthPart = (label, net, pct) => {
+    if (net == null) return null;
+    const signed = `${net >= 0 ? "+" : ""}${net}`;
+    const pctStr = pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)` : "";
+    return `${label}: ${signed}${pctStr}`;
+  };
+  const ytGrowthNote = [
+    fmtGrowthPart("7d", ytWeeklyNetSubscribers, ytWeeklyGrowthPct),
+    fmtGrowthPart("28d", ytMonthlyNetSubscribers, ytMonthlyGrowthPct),
+  ].filter(Boolean).join(" | ");
+  const igGrowthNote = [
+    fmtGrowthPart("7d", igWeeklyNetFollowers, igWeeklyGrowthPct),
+    fmtGrowthPart("28d", igMonthlyNetFollowers, igMonthlyGrowthPct),
+  ].filter(Boolean).join(" | ");
 
   const igPodcastViews = igConnected ? sumBy(weeklyIgPodcasts, (p) => p.insights?.videoViews ?? p.insights?.reach ?? 0) : null;
   const ytPodcastViews = ytConnected ? sumBy(weeklyYtPodcasts, (v) => v.views) : null;
@@ -131,15 +157,21 @@ export function buildWeeklySheetReport({
       ...WEEKLY_SHEET_HEADERS[0],
       value: ytTotalSubscribers,
       weeklyNetChange: ytWeeklyNetSubscribers,
+      weeklyGrowthPct: ytWeeklyGrowthPct,
+      monthlyNetChange: ytMonthlyNetSubscribers,
+      monthlyGrowthPct: ytMonthlyGrowthPct,
       status: ytTotalSubscribers != null ? "measured" : "not_connected",
-      note: ytWeeklyNetSubscribers != null ? `7d net change: ${ytWeeklyNetSubscribers >= 0 ? "+" : ""}${ytWeeklyNetSubscribers}` : "Total channel subscribers (connect YouTube v2 for 7d net change)",
+      note: ytGrowthNote || "Total channel subscribers (connect YouTube v2 for 7d/28d growth %)",
     },
     {
       ...WEEKLY_SHEET_HEADERS[1],
       value: igTotalFollowers,
       weeklyNetChange: igWeeklyNetFollowers,
+      weeklyGrowthPct: igWeeklyGrowthPct,
+      monthlyNetChange: igMonthlyNetFollowers,
+      monthlyGrowthPct: igMonthlyGrowthPct,
       status: igTotalFollowers != null ? "measured" : "not_connected",
-      note: igWeeklyNetFollowers != null ? `7d net change: ${igWeeklyNetFollowers >= 0 ? "+" : ""}${igWeeklyNetFollowers}` : "Current Instagram followers",
+      note: igGrowthNote || "Current Instagram followers",
     },
     {
       ...WEEKLY_SHEET_HEADERS[2],

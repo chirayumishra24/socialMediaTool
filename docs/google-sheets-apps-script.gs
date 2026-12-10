@@ -146,9 +146,7 @@ function writeReportToSheet_(sheet, created, report) {
       .setValue(row.value !== null && row.value !== undefined ? row.value : "N/A");
 
     let extra = row.note || "";
-    if (row.weeklyNetChange !== undefined && row.weeklyNetChange !== null) {
-      extra = "7d Net: " + (row.weeklyNetChange >= 0 ? "+" : "") + row.weeklyNetChange + " | " + extra;
-    } else if (row.measuredFallback !== undefined && row.measuredFallback !== null) {
+    if (row.measuredFallback !== undefined && row.measuredFallback !== null) {
       extra = "YT Views Fallback: " + row.measuredFallback + " | " + extra;
     }
     sheet.getRange(targetRow, CONFIG.NOTE_COL).setValue(extra);

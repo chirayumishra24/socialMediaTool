@@ -395,6 +395,26 @@ export default function YouTubeAnalytics() {
               </div>
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subscribers</p>
               <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(channel.subscribers)}</p>
+              {v2Overview && (() => {
+                const sub7 = v2Overview.weekly?.netSubscribers;
+                const sub28 = v2Overview.totals?.netSubscribers;
+                const subsNow = channel.subscribers;
+                const pct = (net) => {
+                  if (subsNow == null || net == null) return "";
+                  const base = subsNow - net;
+                  if (base <= 0) return "";
+                  const val = (net / base) * 100;
+                  return ` (${val > 0 ? "+" : ""}${val.toFixed(2)}%)`;
+                };
+                const signed = (n) => (n == null ? "—" : `${n > 0 ? "+" : ""}${fmtInt(n)}`);
+                return (
+                  <p className="text-[11px] font-bold text-slate-500 mt-1.5">
+                    <span className="text-emerald-600 dark:text-emerald-400">7d: {signed(sub7)}{pct(sub7)}</span>
+                    {" · "}
+                    <span className="text-indigo-600 dark:text-indigo-400">28d: {signed(sub28)}{pct(sub28)}</span>
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">

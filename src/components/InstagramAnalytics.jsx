@@ -318,11 +318,15 @@ export default function InstagramAnalytics() {
               </div>
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Followers &amp; Growth</p>
               <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(followers)}</p>
-              <p className="text-[11px] font-bold text-slate-500 mt-1">
-                <span className="text-emerald-600">7d: {fmtSigned(fg?.weeklyGrowth)}</span>
-                {" · "}
-                <span className="text-indigo-600">28d: {fmtSigned(fg?.monthlyGrowth)}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold mt-1.5">
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  7d: {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
+                </span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="text-indigo-600 dark:text-indigo-400">
+                  28d: {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
+                </span>
+              </div>
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
@@ -433,15 +437,15 @@ export default function InstagramAnalytics() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase">Net Growth</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase">7d Growth</p>
                   <p className="text-sm font-black text-emerald-600 mt-0.5">
-                    {fmtSigned(followerWindow === "week" ? fg?.weeklyGrowth : fg?.monthlyGrowth)}
+                    {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase">Growth Rate</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase">28d Growth</p>
                   <p className="text-sm font-black text-pink-600 mt-0.5">
-                    {fmtPct(followerWindow === "week" ? fg?.weeklyGrowthPct : fg?.monthlyGrowthPct)}
+                    {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
                   </p>
                 </div>
               </div>

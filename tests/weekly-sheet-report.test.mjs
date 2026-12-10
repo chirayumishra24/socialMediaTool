@@ -34,7 +34,12 @@ test("buildWeeklySheetReport aggregates all 9 measured weekly metrics accurately
     igOverview: {
       connected: true,
       followers: 1350,
-      followerGrowth: { weeklyGrowth: 24 },
+      followerGrowth: {
+        weeklyGrowth: 24,
+        weeklyGrowthPct: (24 / 1326) * 100,
+        monthlyGrowth: 50,
+        monthlyGrowthPct: (50 / 1300) * 100,
+      },
     },
     igPosts: [
       {
@@ -94,6 +99,7 @@ test("buildWeeklySheetReport aggregates all 9 measured weekly metrics accurately
     ytV2: {
       connected: true,
       overview: {
+        totals: { netSubscribers: 45 },
         weekly: { netSubscribers: 19 },
         dailySeries: [{ date: "2026-12-08", shares: 7 }],
       },
@@ -105,8 +111,12 @@ test("buildWeeklySheetReport aggregates all 9 measured weekly metrics accurately
 
   assert.equal(byKey.yt_weekly_subscribers.value, 820);
   assert.equal(byKey.yt_weekly_subscribers.weeklyNetChange, 19);
+  assert.ok(Math.abs(byKey.yt_weekly_subscribers.weeklyGrowthPct - (19 / 801) * 100) < 0.001);
+  assert.ok(Math.abs(byKey.yt_weekly_subscribers.monthlyGrowthPct - (45 / 775) * 100) < 0.001);
   assert.equal(byKey.ig_weekly_followers.value, 1350);
   assert.equal(byKey.ig_weekly_followers.weeklyNetChange, 24);
+  assert.ok(Math.abs(byKey.ig_weekly_followers.weeklyGrowthPct - (24 / 1326) * 100) < 0.001);
+  assert.ok(Math.abs(byKey.ig_weekly_followers.monthlyGrowthPct - (50 / 1300) * 100) < 0.001);
   // IG podcast videoViews (1200) + YT podcast views (430) = 1630
   assert.equal(byKey.podcast_total_views.value, 1630);
   // YouTube API does not expose Reach/Impressions; honest null + measuredFallback
