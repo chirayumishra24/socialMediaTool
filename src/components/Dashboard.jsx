@@ -125,6 +125,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
       if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
       return data;
     },
+    shouldCache: (d) => Boolean(d && d.ok !== false && !d.needsManualInput),
   });
 
   const overviewQuery = useCachedMeta({

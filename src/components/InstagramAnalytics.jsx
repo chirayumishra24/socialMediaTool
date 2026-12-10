@@ -91,9 +91,6 @@ export default function InstagramAnalytics() {
   const defaultHandle = (activeAccount.defaultUsername || "").replace(/^@/, "").trim();
   const [handleInput, setHandleInput] = useState("");
   const [submittedHandle, setSubmittedHandle] = useState("");
-  const targetHandle = (submittedHandle || defaultHandle).replace(/^@/, "").trim();
-  const isCustomHandle = Boolean(submittedHandle && targetHandle !== defaultHandle);
-
   const [followerWindow, setFollowerWindow] = useState("month"); // "week" | "month"
   const [weeksShown, setWeeksShown] = useState(4);
   const [formatFilter, setFormatFilter] = useState("all"); // "all" | "REEL" | "CAROUSEL" | "STATIC"
@@ -104,6 +101,10 @@ export default function InstagramAnalytics() {
     setHandleInput("");
     setSubmittedHandle("");
   }, [activeAccount.id]);
+
+  const isCustomHandle = Boolean(
+    submittedHandle && submittedHandle.replace(/^@/, "").trim().toLowerCase() !== defaultHandle.toLowerCase()
+  );
 
   const overviewQuery = useCachedMeta({
     accountId: activeAccount.id,
@@ -119,6 +120,14 @@ export default function InstagramAnalytics() {
     },
     shouldCache: (d) => Boolean(d && d.ok !== false && d.connected),
   });
+
+  const targetHandle = (
+    submittedHandle ||
+    (overviewQuery.data?.connected ? overviewQuery.data.username : "") ||
+    defaultHandle
+  )
+    .replace(/^@/, "")
+    .trim();
 
   const scrapeQuery = useCachedMeta({
     accountId: activeAccount.id,
@@ -139,6 +148,7 @@ export default function InstagramAnalytics() {
       if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
       return data;
     },
+    shouldCache: (d) => Boolean(d && d.ok !== false && !d.needsManualInput),
   });
 
   const overview = !isCustomHandle && overviewQuery.data?.connected ? overviewQuery.data : null;

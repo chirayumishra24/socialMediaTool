@@ -1,4 +1,5 @@
 import { computeAnalytics } from "../crawlers/profile-scraper";
+import { getAccountById } from "../accounts";
 import { getValidAccessToken, getInstagramAccountId } from "./meta-auth";
 import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 
@@ -228,7 +229,9 @@ export async function fetchInstagramProfileFromMeta(username, accountId) {
   }, accountId);
 
   const connectedUsername = String(userPayload.username || "").toLowerCase().trim();
-  if (connectedUsername !== cleanUser) {
+  const account = getAccountById(accountId);
+  const configuredDefault = String(account?.defaultUsername || "").toLowerCase().trim().replace(/^@/, "");
+  if (connectedUsername && connectedUsername !== cleanUser && cleanUser !== configuredDefault) {
     throw new Error(`Connected account is @${connectedUsername}, but requested @${cleanUser}`);
   }
 

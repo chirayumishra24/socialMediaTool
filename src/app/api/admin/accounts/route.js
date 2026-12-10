@@ -113,7 +113,7 @@ export async function POST(req) {
         igAccountId: tokenData.igAccountId,
         fbPageName: tokenData.fbPageName,
       };
-      if (tokenData.igUsername && !saved.defaultUsername) {
+      if (tokenData.igUsername && saved.defaultUsername !== tokenData.igUsername) {
         saved = await saveDynamicAccount({
           ...saved,
           defaultUsername: tokenData.igUsername,
