@@ -235,12 +235,29 @@ export async function fetchInstagramProfileFromMeta(username, accountId) {
     throw new Error(`Connected account is @${connectedUsername}, but requested @${cleanUser}`);
   }
 
-  // 2. Fetch recent media posts (Pushing limit to 50 posts with full video/carousel child thumbnails)
+  // 2. Fetch recent media posts (stepping down heavy nested `children` or limit if Meta rejects payload size)
   console.log(`[Meta API] Fetching up to 50 media items for @${connectedUsername}`);
-  const mediaPayload = await graphRequest(`/${config.instagramAccountId}/media`, {
-    fields: "caption,comments_count,id,like_count,media_product_type,media_type,media_url,permalink,thumbnail_url,timestamp,children{media_url,thumbnail_url}",
-    limit: 50,
-  }, accountId);
+  const LIGHT_FIELDS = "caption,comments_count,id,like_count,media_product_type,media_type,media_url,permalink,thumbnail_url,timestamp";
+  const FULL_FIELDS = `${LIGHT_FIELDS},children{media_url,thumbnail_url}`;
+  const mediaAttempts = [
+    { fields: FULL_FIELDS, limit: 50 },
+    { fields: LIGHT_FIELDS, limit: 50 },
+    { fields: LIGHT_FIELDS, limit: 25 },
+  ];
+
+  let mediaPayload = null;
+  let lastMediaErr = null;
+  for (const params of mediaAttempts) {
+    try {
+      mediaPayload = await graphRequest(`/${config.instagramAccountId}/media`, params, accountId);
+      lastMediaErr = null;
+      break;
+    } catch (err) {
+      if (err?.metaTokenExpired) throw err;
+      lastMediaErr = err;
+    }
+  }
+  if (lastMediaErr) throw lastMediaErr;
 
   const rawPosts = mediaPayload?.data || [];
   console.log(`[Meta API] Received ${rawPosts.length} media items. Sample fields:`, rawPosts[0] ? Object.keys(rawPosts[0]) : "empty");
