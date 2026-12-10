@@ -388,13 +388,15 @@ export async function fetchAudienceDemographics(accountId) {
 
 // ─── Post-Level Deep Insights ──────────────────────────────────
 
-const POST_METRICS_IMAGE = ["reach", "saves", "total_interactions", "views"];
-const POST_METRICS_VIDEO = ["reach", "saves", "shares", "total_interactions", "views"];
+const POST_METRICS_IMAGE = ["reach", "saved", "total_interactions", "views"];
+const POST_METRICS_VIDEO = ["reach", "saved", "shares", "total_interactions", "views"];
 const POST_METRICS_REEL = [
-  "reach", "saves", "shares", "total_interactions",
-  "plays", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time", "views",
+  "reach", "saved", "shares", "total_interactions",
+  "views", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time",
 ];
-const POST_METRICS_CAROUSEL = ["reach", "saves", "shares", "total_interactions", "views"];
+const POST_METRICS_MINIMAL = ["reach", "saved", "shares", "views"];
+const POST_METRICS_BASIC = ["reach", "views"];
+const POST_METRICS_REACH_ONLY = ["reach"];
 
 /**
  * Fetch deep insights for a single post, adapting metrics by media type.
@@ -409,21 +411,21 @@ export async function fetchDeepPostInsights(mediaId, mediaType, mediaProductType
   const isVideo = mediaType === "VIDEO" && !isReel;
   const isCarousel = mediaType === "CAROUSEL_ALBUM";
 
-  // Choose metric set by format
+  // Choose metric set by format (v22.0 uses `saved` + `views`, stepping down safely if an insight is unsupported)
   let metricSets;
   if (isReel) {
-    metricSets = [POST_METRICS_REEL, POST_METRICS_VIDEO, POST_METRICS_IMAGE];
+    metricSets = [POST_METRICS_REEL, POST_METRICS_VIDEO, POST_METRICS_MINIMAL, POST_METRICS_BASIC, POST_METRICS_REACH_ONLY];
   } else if (isVideo) {
-    metricSets = [POST_METRICS_VIDEO, POST_METRICS_IMAGE];
+    metricSets = [POST_METRICS_VIDEO, POST_METRICS_MINIMAL, POST_METRICS_BASIC, POST_METRICS_REACH_ONLY];
   } else if (isCarousel) {
-    metricSets = [POST_METRICS_CAROUSEL, POST_METRICS_IMAGE];
+    metricSets = [POST_METRICS_VIDEO, POST_METRICS_IMAGE, POST_METRICS_MINIMAL, POST_METRICS_BASIC, POST_METRICS_REACH_ONLY];
   } else {
-    metricSets = [POST_METRICS_IMAGE];
+    metricSets = [POST_METRICS_IMAGE, POST_METRICS_BASIC, POST_METRICS_REACH_ONLY];
   }
 
-  // A metric set that works for one post of a given format works for the rest,
+  // A metric set that works for one post of a given format/account works for the rest,
   // so try the remembered winner first and only fall down the ladder if it fails.
-  const formatKey = isReel ? "reel" : isVideo ? "video" : isCarousel ? "carousel" : "image";
+  const formatKey = `${accountId || "default"}:${isReel ? "reel" : isVideo ? "video" : isCarousel ? "carousel" : "image"}`;
   const remembered = workingMetricSet.get(formatKey);
   const ordered = remembered
     ? [remembered, ...metricSets.filter((set) => set !== remembered)]

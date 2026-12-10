@@ -43,6 +43,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("SkilliZee Sync")
     .addItem("Sync All Schools (4 Tabs)", "syncAllSchoolsInteractive")
+    .addItem("Reset & Rebuild All 4 Tabs Clean", "resetAllSchoolsInteractive")
     .addSeparator()
     .addItem("Sync SkilliZee Tab", "syncSkillizee")
     .addItem("Sync CCIS Tab", "syncCcis")
@@ -55,6 +56,10 @@ function onOpen() {
 
 function syncAllSchoolsInteractive() {
   syncAllSchools({ forceRefresh: true });
+}
+
+function resetAllSchoolsInteractive() {
+  syncAllSchools({ forceRefresh: true, clearExisting: true });
 }
 
 function syncSkillizee() {
@@ -177,8 +182,22 @@ function findWeekRowIndex_(sheet, startDate, endDate) {
   return lastRow + 1;
 }
 
-function writeHorizontalReportToSheet_(sheet, created, report) {
-  const colCount = ensureHeaderRow_(sheet, created, report);
+function hasLegacyVerticalLayout_(sheet) {
+  if (sheet.getLastRow() < 4) return false;
+  const b4 = String(sheet.getRange(4, 2).getDisplayValue() || "").trim();
+  const c4 = String(sheet.getRange(4, 3).getDisplayValue() || "").trim();
+  const row15 = sheet.getLastRow() >= 15 ? String(sheet.getRange(15, 3).getDisplayValue() || "").trim() : "";
+  return b4 === "#" || c4.indexOf("Weekly Social Media Metric") !== -1 || row15.indexOf("Last synced") === 0;
+}
+
+function writeHorizontalReportToSheet_(sheet, created, report, clearExisting) {
+  let resetDone = false;
+  if (clearExisting || hasLegacyVerticalLayout_(sheet)) {
+    sheet.clear();
+    resetDone = true;
+  }
+
+  const colCount = ensureHeaderRow_(sheet, created || resetDone, report);
   const rows = report.rows || [];
   const startDate = report.window.startDate;
   const endDate = report.window.endDate;
@@ -213,25 +232,27 @@ function writeHorizontalReportToSheet_(sheet, created, report) {
 
 /** Fetches `?accountId=all` in one call and updates all 4 school tabs horizontally. */
 function syncAllSchools(options) {
-  const payload = fetchWeeklyReports_("all", options);
+  const opts = options || {};
+  const payload = fetchWeeklyReports_("all", opts);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const reports = payload.accounts || [];
 
   reports.forEach(function (report) {
     const tabName = CONFIG.SCHOOL_TABS[report.accountId] || report.accountName || report.accountId;
     const res = getOrCreateSchoolSheet_(ss, tabName);
-    writeHorizontalReportToSheet_(res.sheet, res.created, report);
+    writeHorizontalReportToSheet_(res.sheet, res.created, report, Boolean(opts.clearExisting));
   });
 }
 
 /** Syncs a single school/brand horizontally into its own dedicated sheet tab. */
 function syncSingleSchool(accountId, options) {
-  const payload = fetchWeeklyReports_(accountId, options);
+  const opts = options || {};
+  const payload = fetchWeeklyReports_(accountId, opts);
   const report = (payload.accounts && payload.accounts[0]) || payload;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tabName = CONFIG.SCHOOL_TABS[accountId] || report.accountName || accountId;
   const res = getOrCreateSchoolSheet_(ss, tabName);
-  writeHorizontalReportToSheet_(res.sheet, res.created, report);
+  writeHorizontalReportToSheet_(res.sheet, res.created, report, Boolean(opts.clearExisting));
 }
 
 function installHourlyTrigger() {
