@@ -49,6 +49,11 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
+    if (!normalizedEmail) {
+      return NextResponse.json({ ok: false, error: "Email is required" }, { status: 400 });
+    }
+
     const normalizedRoles = Array.isArray(roles) ? [...roles] : [roles];
     const effectiveAdmin = Boolean(makeAdmin || normalizedRoles.includes("superadmin") || normalizedRoles.includes("admin"));
     if (effectiveAdmin && !normalizedRoles.includes("superadmin")) {
