@@ -169,6 +169,7 @@ export function verifyToken(token, secret, { audience, now = Date.now() }) {
  */
 export function isPublicApiRequest({ pathname, method, searchParams }) {
   if (pathname.startsWith("/api/cron/")) return true;
+  if (method === "GET" && pathname === "/api/sheets/weekly-report") return true;
   if (method === "POST" && ["/api/auth/login", "/api/auth/logout", "/api/auth/sso"].includes(pathname)) return true;
   if (method === "GET" && (pathname === "/api/meta/auth/callback" || pathname === "/api/youtube/auth/callback")) return true;
   if (method === "GET" && pathname === "/api/meta/schedule" && searchParams?.get("check") === "true") return true;
