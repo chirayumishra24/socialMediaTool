@@ -1,18 +1,17 @@
 /**
- * Google Apps Script — School-Wise Real-Time Weekly Sync (Separate Tab per School)
+ * Google Apps Script — School-Wise Horizontal Weekly Sync (4 Separate Tabs)
  *
- * Paste this into Extensions -> Apps Script inside your Google Sheet.
+ * Paste into Extensions -> Apps Script inside your Google Sheet.
  *
- * Creates & updates 4 dedicated tabs automatically:
+ * Creates & updates 4 separate tabs:
  *   - "SkilliZee"  (accountId: "skillizee")
  *   - "CCIS"       (accountId: "ccis")
  *   - "CCWS"       (accountId: "ccws")
  *   - "Lata Ma'am" (accountId: "lata-maam")
  *
- * Each tab layout:
- *   Row 4: Column headers (Col B: #, Col C: Metric, Col D: Value, Col E: Notes / Breakdown)
- *   Rows 5-13: 9 measured weekly metrics from /api/sheets/weekly-report
- *   Row 15: Last synced window & timestamp
+ * Horizontal layout on every tab:
+ *   Row 1: Week Start | Week End | [All 9 KPI Headers across Cols C..K] | YT Growth (7d & 28d %) | IG Growth (7d & 28d %) | Last Synced At
+ *   Row 2+: One row per week (re-syncing the same week updates that row in place; new weeks append automatically)
  */
 
 const CONFIG = {
@@ -20,13 +19,7 @@ const CONFIG = {
   // Store SMT_CRON_SECRET in Project Settings -> Script Properties (recommended)
   SECRET_PROPERTY_KEY: "SMT_CRON_SECRET",
   FALLBACK_SECRET: "", // Optional fallback if not using Script Properties
-  PODCAST_KEYWORD: "podcast", // Use "all" to include all weekly posts instead of podcast filter
-  HEADER_TITLE_ROW: 4,
-  START_ROW: 5,
-  INDEX_COL: 2,  // Column B
-  HEADER_COL: 3, // Column C
-  VALUE_COL: 4,  // Column D
-  NOTE_COL: 5,   // Column E
+  PODCAST_KEYWORD: "podcast", // Use "all" to count all weekly posts instead of podcast filter
   SCHOOL_TABS: {
     skillizee: "SkilliZee",
     ccis: "CCIS",
@@ -124,50 +117,101 @@ function getOrCreateSchoolSheet_(ss, tabName) {
   return { sheet: sheet, created: created };
 }
 
-function writeReportToSheet_(sheet, created, report) {
-  const tabTitle = report.accountName || report.accountId;
-
-  // Column headers in Row 4
-  sheet.getRange(CONFIG.HEADER_TITLE_ROW, CONFIG.INDEX_COL).setValue("#");
-  sheet.getRange(CONFIG.HEADER_TITLE_ROW, CONFIG.HEADER_COL).setValue(tabTitle + " — Weekly Social Media Metric");
-  sheet.getRange(CONFIG.HEADER_TITLE_ROW, CONFIG.VALUE_COL).setValue("Value (" + report.window.startDate + " to " + report.window.endDate + ")");
-  sheet.getRange(CONFIG.HEADER_TITLE_ROW, CONFIG.NOTE_COL).setValue("Weekly Net Change / Breakdown");
-
-  const headerRange = sheet.getRange(CONFIG.HEADER_TITLE_ROW, CONFIG.INDEX_COL, 1, 4);
-  headerRange.setFontWeight("bold").setBackground("#0F2942").setFontColor("#FFFFFF");
-
-  const rows = report.rows || [];
-  rows.forEach(function (row, i) {
-    const targetRow = CONFIG.START_ROW + i;
-    sheet.getRange(targetRow, CONFIG.INDEX_COL).setValue(row.index);
-    sheet.getRange(targetRow, CONFIG.HEADER_COL).setValue(row.label);
-    sheet
-      .getRange(targetRow, CONFIG.VALUE_COL)
-      .setValue(row.value !== null && row.value !== undefined ? row.value : "N/A");
-
-    let extra = row.note || "";
-    if (row.measuredFallback !== undefined && row.measuredFallback !== null) {
-      extra = "YT Views Fallback: " + row.measuredFallback + " | " + extra;
-    }
-    sheet.getRange(targetRow, CONFIG.NOTE_COL).setValue(extra);
-  });
-
-  // Timestamp footer in Row 15
-  const footerRow = CONFIG.START_ROW + rows.length + 1;
-  sheet
-    .getRange(footerRow, CONFIG.HEADER_COL)
-    .setValue("Last synced (" + tabTitle + " | " + report.window.startDate + " to " + report.window.endDate + ")");
-  sheet.getRange(footerRow, CONFIG.VALUE_COL).setValue(new Date());
-
-  if (created) {
-    sheet.setColumnWidth(CONFIG.INDEX_COL, 50);
-    sheet.setColumnWidth(CONFIG.HEADER_COL, 460);
-    sheet.setColumnWidth(CONFIG.VALUE_COL, 170);
-    sheet.setColumnWidth(CONFIG.NOTE_COL, 380);
-  }
+function formatGrowthSummary_(row) {
+  if (!row) return "—";
+  const fmt = function (label, net, pct) {
+    if (net === null || net === undefined) return null;
+    const s = (net >= 0 ? "+" : "") + net;
+    const p = pct !== null && pct !== undefined ? " (" + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%)" : "";
+    return label + ": " + s + p;
+  };
+  const parts = [
+    fmt("7d", row.weeklyNetChange, row.weeklyGrowthPct),
+    fmt("28d", row.monthlyNetChange, row.monthlyGrowthPct),
+  ].filter(Boolean);
+  return parts.length ? parts.join(" | ") : (row.note || "—");
 }
 
-/** Fetches `?accountId=all` in one request and updates all 4 school tabs. */
+function ensureHeaderRow_(sheet, created, report) {
+  const rows = report.rows || [];
+  const headers = ["Week Start", "Week End"].concat(
+    rows.map(function (r) {
+      return r.label;
+    }),
+    ["YT Growth (7d & 28d %)", "IG Growth (7d & 28d %)", "Last Synced At"]
+  );
+
+  const headerRange = sheet.getRange(1, 1, 1, headers.length);
+  headerRange.setValues([headers]);
+  headerRange
+    .setFontWeight("bold")
+    .setBackground("#0F2942")
+    .setFontColor("#FFFFFF")
+    .setWrap(true)
+    .setVerticalAlignment("middle");
+  sheet.setFrozenRows(1);
+
+  if (created || sheet.getRowHeight(1) < 36) {
+    sheet.setRowHeight(1, 44);
+    sheet.setColumnWidth(1, 105);
+    sheet.setColumnWidth(2, 105);
+    for (let c = 3; c <= 2 + rows.length; c++) {
+      sheet.setColumnWidth(c, 180);
+    }
+    sheet.setColumnWidth(3 + rows.length, 210);
+    sheet.setColumnWidth(4 + rows.length, 210);
+    sheet.setColumnWidth(5 + rows.length, 165);
+  }
+  return headers.length;
+}
+
+function findWeekRowIndex_(sheet, startDate, endDate) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return lastRow + 1;
+  const existing = sheet.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+  for (let i = 0; i < existing.length; i++) {
+    if (String(existing[i][0]).trim() === startDate && String(existing[i][1]).trim() === endDate) {
+      return i + 2;
+    }
+  }
+  return lastRow + 1;
+}
+
+function writeHorizontalReportToSheet_(sheet, created, report) {
+  const colCount = ensureHeaderRow_(sheet, created, report);
+  const rows = report.rows || [];
+  const startDate = report.window.startDate;
+  const endDate = report.window.endDate;
+  const targetRow = findWeekRowIndex_(sheet, startDate, endDate);
+
+  const values = rows.map(function (r) {
+    if (r.value !== null && r.value !== undefined) return r.value;
+    if (r.measuredFallback !== null && r.measuredFallback !== undefined) {
+      return "N/A (Views: " + r.measuredFallback + ")";
+    }
+    return "N/A";
+  });
+
+  const byKey = {};
+  rows.forEach(function (r) {
+    byKey[r.key] = r;
+  });
+
+  const rowData = [startDate, endDate].concat(
+    values,
+    [
+      formatGrowthSummary_(byKey.yt_weekly_subscribers),
+      formatGrowthSummary_(byKey.ig_weekly_followers),
+      new Date(),
+    ]
+  );
+
+  // Keep Week Start & Week End as plain YYYY-MM-DD strings so matching stays exact
+  sheet.getRange(targetRow, 1, 1, 2).setNumberFormat("@");
+  sheet.getRange(targetRow, 1, 1, colCount).setValues([rowData]).setVerticalAlignment("middle");
+}
+
+/** Fetches `?accountId=all` in one call and updates all 4 school tabs horizontally. */
 function syncAllSchools(options) {
   const payload = fetchWeeklyReports_("all", options);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -176,18 +220,18 @@ function syncAllSchools(options) {
   reports.forEach(function (report) {
     const tabName = CONFIG.SCHOOL_TABS[report.accountId] || report.accountName || report.accountId;
     const res = getOrCreateSchoolSheet_(ss, tabName);
-    writeReportToSheet_(res.sheet, res.created, report);
+    writeHorizontalReportToSheet_(res.sheet, res.created, report);
   });
 }
 
-/** Syncs a single school/brand into its own dedicated sheet tab. */
+/** Syncs a single school/brand horizontally into its own dedicated sheet tab. */
 function syncSingleSchool(accountId, options) {
   const payload = fetchWeeklyReports_(accountId, options);
   const report = (payload.accounts && payload.accounts[0]) || payload;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tabName = CONFIG.SCHOOL_TABS[accountId] || report.accountName || accountId;
   const res = getOrCreateSchoolSheet_(ss, tabName);
-  writeReportToSheet_(res.sheet, res.created, report);
+  writeHorizontalReportToSheet_(res.sheet, res.created, report);
 }
 
 function installHourlyTrigger() {
