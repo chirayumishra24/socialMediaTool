@@ -88,7 +88,7 @@ function MeasuredChip() {
 }
 
 export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio }) {
-  const { activeAccount } = useAccount();
+  const { activeAccount, accountsReady = true } = useAccount();
 
   const [weeksShown, setWeeksShown] = useState(4);
   const [followerWindow, setFollowerWindow] = useState("month"); // "week" | "month"
@@ -98,6 +98,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const statusQuery = useCachedMeta({
     accountId: activeAccount.id,
     cacheKey: "status",
+    enabled: accountsReady,
     fetcher: async (_force, signal) => {
       const res = await fetch(`/api/meta/status?accountId=${activeAccount.id}`, { signal });
       const data = await res.json().catch(() => null);
@@ -110,6 +111,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const liveQuery = useCachedMeta({
     accountId: activeAccount.id,
     cacheKey: `scrape:${activeAccount.defaultUsername}`,
+    enabled: accountsReady && Boolean(activeAccount.defaultUsername),
     fetcher: async (force, signal) => {
       const res = await fetch("/api/meta/instagram/scrape", {
         method: "POST",
@@ -132,6 +134,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     accountId: activeAccount.id,
     cacheKey: "overview",
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    enabled: accountsReady,
     fetcher: async (force, signal) => {
       const qs = force ? "&refresh=true" : "";
       const res = await fetch(`/api/meta/insights/overview?accountId=${activeAccount.id}${qs}`, { signal });
@@ -146,6 +149,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
     accountId: activeAccount.id,
     cacheKey: `yt_v2:${activeAccount.youtubeChannel || "oauth"}`,
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    enabled: accountsReady,
     fetcher: async (force, signal) => {
       const params = new URLSearchParams({ accountId: activeAccount.id });
       if (force) params.set("refresh", "true");

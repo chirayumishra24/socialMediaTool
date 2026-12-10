@@ -119,6 +119,26 @@ export async function POST(req) {
       metaTokenExpired = Boolean(metaErr?.metaTokenExpired);
     }
 
+    if (!metaTokenExpired) {
+      const stale = await getCachedMetaResponse(accountId, `scrape_${cleanUsername}`, {
+        allowStale: true,
+      }).catch(() => null);
+      if (stale?.data?.posts?.length) {
+        return NextResponse.json(
+          {
+            ok: true,
+            ...stale.data,
+            dataSource: "meta_graph_api",
+            cached: true,
+            stale: true,
+            warning: metaFailureReason || undefined,
+            fetchedAt: stale.fetchedAt,
+          },
+          { headers: corsHeaders }
+        );
+      }
+    }
+
     // Since cache missed and Meta API couldn't resolve it, return manual input/extension sync fallback response
     writeDebugLog(`Cache miss for "${cleanUsername}" and Meta API unavailable/skipped. Requesting manual input fallback.`);
     return NextResponse.json({

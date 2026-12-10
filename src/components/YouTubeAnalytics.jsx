@@ -70,7 +70,7 @@ function fmtDuration(sec) {
 
 export default function YouTubeAnalytics() {
   const { hasFullStudio } = useAuth();
-  const { activeAccount } = useAccount();
+  const { activeAccount, accountsReady = true } = useAccount();
   const defaultChannel = activeAccount.youtubeChannel || "";
   const [channelInput, setChannelInput] = useState("");
   const [submittedChannel, setSubmittedChannel] = useState("");
@@ -91,7 +91,7 @@ export default function YouTubeAnalytics() {
     accountId: activeAccount.id,
     cacheKey: `yt_v2:${submittedChannel || defaultChannel || "oauth"}`,
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
-    enabled: true,
+    enabled: accountsReady,
     fetcher: async (force, signal) => {
       const params = new URLSearchParams({ accountId: activeAccount.id });
       if (submittedChannel) params.set("channel", submittedChannel);

@@ -19,6 +19,7 @@ export const maxDuration = 30;
  * audience demographics, cached in Firestore + memory for 15 minutes.
  */
 export async function GET(request) {
+  let resolvedAccountId = null;
   try {
     const { searchParams } = new URL(request.url);
     const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
@@ -28,6 +29,7 @@ export async function GET(request) {
     }
     const auth = requireSession(request, { scope: "instagram_analytics", accountId });
     if (auth.response) return auth.response;
+    resolvedAccountId = accountId;
 
     const cacheKey = "overview";
     if (!forceRefresh) {
@@ -66,6 +68,22 @@ export async function GET(request) {
         connected: false,
         reason: message,
       });
+    }
+
+    if (resolvedAccountId) {
+      const stale = await getCachedMetaResponse(resolvedAccountId, "overview", { allowStale: true }).catch(() => null);
+      if (stale?.data) {
+        console.warn(`[Overview Insights API] Serving stale cache for ${resolvedAccountId}: ${message}`);
+        return NextResponse.json({
+          ok: true,
+          accountId: resolvedAccountId,
+          ...stale.data,
+          cached: true,
+          stale: true,
+          warning: message,
+          fetchedAt: stale.fetchedAt,
+        });
+      }
     }
 
     console.error("[Overview Insights API] Error:", message);

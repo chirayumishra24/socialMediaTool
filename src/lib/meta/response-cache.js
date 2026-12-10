@@ -50,13 +50,21 @@ function docIdFor(accountId, key) {
   return `${accountId}__${safeKey}`;
 }
 
-export async function getCachedMetaResponse(accountId, key, { ttlMs = SCRAPE_CACHE_TTL_MS } = {}) {
+export async function getCachedMetaResponse(
+  accountId,
+  key,
+  { ttlMs = SCRAPE_CACHE_TTL_MS, allowStale = false } = {}
+) {
   const id = docIdFor(accountId, key);
   const now = Date.now();
 
   const memHit = memoryCache.get(id);
-  if (memHit && now - memHit.fetchedAtMs < ttlMs) {
-    return { data: memHit.data, fetchedAt: memHit.fetchedAt };
+  if (memHit && (allowStale || now - memHit.fetchedAtMs < ttlMs)) {
+    return {
+      data: memHit.data,
+      fetchedAt: memHit.fetchedAt,
+      stale: now - memHit.fetchedAtMs >= ttlMs,
+    };
   }
 
   const db = await getFirestore();
@@ -67,10 +75,12 @@ export async function getCachedMetaResponse(accountId, key, { ttlMs = SCRAPE_CAC
     if (!snap.exists) return null;
     const record = snap.data();
     const fetchedAtMs = Number(record?.fetchedAtMs || 0);
-    if (!record?.data || !fetchedAtMs || now - fetchedAtMs >= ttlMs) return null;
+    if (!record?.data || !fetchedAtMs) return null;
+    const isStale = now - fetchedAtMs >= ttlMs;
+    if (!allowStale && isStale) return null;
 
     memoryCache.set(id, { data: record.data, fetchedAt: record.fetchedAt, fetchedAtMs });
-    return { data: record.data, fetchedAt: record.fetchedAt };
+    return { data: record.data, fetchedAt: record.fetchedAt, stale: isStale };
   } catch (err) {
     console.warn(`[Meta Cache] Firestore read failed for ${id}:`, err.message);
     return null;

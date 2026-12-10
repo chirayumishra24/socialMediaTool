@@ -30,6 +30,7 @@ export function AccountProvider({ children }) {
   const { user } = useAuth();
   const [allAccounts, setAllAccounts] = useState(() => ({ ...BUILTIN_ACCOUNTS }));
   const [activeAccountId, setActiveAccountId] = useState(DEFAULT_ACCOUNT_ID);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
 
   // Hydrate cached dynamic accounts + saved selection on mount
   useEffect(() => {
@@ -66,12 +67,26 @@ export function AccountProvider({ children }) {
       }
     } catch {
       // Keep cached/built-in accounts on transient failure
+    } finally {
+      setAccountsLoaded(true);
     }
   }, [user]);
 
   useEffect(() => {
-    if (user) refreshAccounts();
+    if (!user) {
+      setAccountsLoaded(false);
+      return;
+    }
+    refreshAccounts();
   }, [user, refreshAccounts]);
+
+  const isRestrictedUser = Boolean(
+    user && !user.isAdmin && Array.isArray(user.allowedAccounts) && user.allowedAccounts.length > 0
+  );
+  const hasAllowedAccountInMap = Boolean(
+    isRestrictedUser && user.allowedAccounts.some((id) => Boolean(allAccounts[id]))
+  );
+  const accountsReady = !isRestrictedUser || hasAllowedAccountInMap || accountsLoaded;
 
   const accounts = filterAccountsForUser(allAccounts, user);
   const accountIds = Object.keys(accounts);
@@ -97,6 +112,7 @@ export function AccountProvider({ children }) {
       value={{
         activeAccount,
         activeAccountId: activeAccount.id,
+        accountsReady,
         switchAccount,
         accounts,
         refreshAccounts,

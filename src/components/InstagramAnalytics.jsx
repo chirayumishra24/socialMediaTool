@@ -87,7 +87,7 @@ function classifyPostFormat(post) {
 }
 
 export default function InstagramAnalytics() {
-  const { activeAccount } = useAccount();
+  const { activeAccount, accountsReady = true } = useAccount();
   const defaultHandle = (activeAccount.defaultUsername || "").replace(/^@/, "").trim();
   const [handleInput, setHandleInput] = useState("");
   const [submittedHandle, setSubmittedHandle] = useState("");
@@ -110,7 +110,7 @@ export default function InstagramAnalytics() {
     accountId: activeAccount.id,
     cacheKey: "overview",
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
-    enabled: !isCustomHandle,
+    enabled: accountsReady && !isCustomHandle,
     fetcher: async (force, signal) => {
       const qs = force ? "&refresh=true" : "";
       const res = await fetch(`/api/meta/insights/overview?accountId=${activeAccount.id}${qs}`, { signal });
@@ -132,7 +132,7 @@ export default function InstagramAnalytics() {
   const scrapeQuery = useCachedMeta({
     accountId: activeAccount.id,
     cacheKey: `scrape:${targetHandle || "default"}`,
-    enabled: Boolean(targetHandle),
+    enabled: accountsReady && Boolean(targetHandle),
     fetcher: async (force, signal) => {
       const res = await fetch("/api/meta/instagram/scrape", {
         method: "POST",
@@ -153,9 +153,10 @@ export default function InstagramAnalytics() {
 
   const overview = !isCustomHandle && overviewQuery.data?.connected ? overviewQuery.data : null;
   const liveData = scrapeQuery.data;
+  const liveProfile = liveData && !liveData.needsManualInput ? liveData.profile : null;
   const posts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
-  const followers = overview?.followers ?? liveData?.profile?.followers ?? null;
-  const displayHandle = overview?.username || liveData?.profile?.username || targetHandle;
+  const followers = overview?.followers ?? liveProfile?.followers ?? null;
+  const displayHandle = overview?.username || liveProfile?.username || targetHandle;
   const fg = overview?.followerGrowth || null;
   const weekMetrics = overview?.windows?.week || {};
   const monthMetrics = overview?.windows?.month || {};
