@@ -270,17 +270,23 @@ export function isStalePublishing(post, now = new Date()) {
  * belongs to an accountId during Meta OAuth. A Facebook user often admins
  * multiple Pages (e.g. both CCIS and SkilliZee), so taking pages[0] can bind
  * the wrong Page to an account.
+ *
+ * When the account has any identifier (Page id, IG id or username), only an
+ * exact match is returned — otherwise null, so the caller refuses to bind
+ * another brand's Page. The "first Page with Instagram" fallback applies only
+ * to accounts with no identifiers at all.
  */
 export function selectPrimaryMetaPage(pages = [], { fbPageId, igAccountId, defaultUsername } = {}) {
   const list = Array.isArray(pages) ? pages : [];
   if (list.length === 0) return null;
 
   const cleanUser = String(defaultUsername || "").toLowerCase().trim().replace(/^@/, "");
-  return (
+  const matched =
     (fbPageId && list.find((p) => p.pageId === fbPageId)) ||
     (igAccountId && list.find((p) => p.instagram?.igAccountId === igAccountId)) ||
-    (cleanUser && list.find((p) => String(p.instagram?.username || "").toLowerCase().trim() === cleanUser)) ||
-    list.find((p) => p.instagram !== null) ||
-    list[0]
-  );
+    (cleanUser && list.find((p) => String(p.instagram?.username || "").toLowerCase().trim() === cleanUser));
+  if (matched) return matched;
+  if (fbPageId || igAccountId || cleanUser) return null;
+
+  return list.find((p) => p.instagram !== null) || list[0];
 }

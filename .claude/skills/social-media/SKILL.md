@@ -56,7 +56,7 @@ Violating any of these breaks the tool quietly — no error, just wrong data.
 
 **1. Every Meta call carries `accountId`.**
 Two live accounts share this codebase: `skillizee` (@skillizee.io, env prefix
-`META_`) and `ccis` (@ccis.india, prefix `CCIS_META_`). Every lib function takes
+`META_`) and `ccis` (@ccisjaipur.official, prefix `CCIS_META_`). Every lib function takes
 `accountId` with **no default**. The credential and storage layers call
 `assertAccountId()` and throw on a missing one; routes call `parseAccountId()`
 and answer a missing or unknown id with 400 "A valid accountId is required".

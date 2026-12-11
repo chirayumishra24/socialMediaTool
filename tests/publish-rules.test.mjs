@@ -108,3 +108,17 @@ test("selectPrimaryMetaPage matches the account's Page/IG instead of blindly tak
   assert.equal(selectPrimaryMetaPage([pages[0]], {}).pageId, "893");
   assert.equal(selectPrimaryMetaPage([], {}), null);
 });
+
+test("selectPrimaryMetaPage never binds another brand's Page when the account has identifiers", () => {
+  // Facebook user admins SkilliZee only, but is connecting CCIS.
+  const pages = [
+    { pageId: "117", pageName: "SkilliZee", instagram: { igAccountId: "178", username: "skillizee.io" } },
+    { pageId: "555", pageName: "Other", instagram: null },
+  ];
+  assert.equal(selectPrimaryMetaPage(pages, { fbPageId: "893", igAccountId: "999", defaultUsername: "ccis.india" }), null);
+  assert.equal(selectPrimaryMetaPage(pages, { fbPageId: "893" }), null);
+  assert.equal(selectPrimaryMetaPage(pages, { igAccountId: "999" }), null);
+  assert.equal(selectPrimaryMetaPage(pages, { defaultUsername: "@ccis.india" }), null);
+  // An exact identifier match still wins even when listed after other pages.
+  assert.equal(selectPrimaryMetaPage(pages, { fbPageId: "893", defaultUsername: "skillizee.io" }).pageId, "117");
+});

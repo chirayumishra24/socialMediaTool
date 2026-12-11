@@ -463,6 +463,14 @@ export async function completeOAuthFlow(code, accountId) {
     igAccountId: config.igAccountId,
     defaultUsername: account.defaultUsername,
   });
+  if (!primaryPage && accounts.pages.length > 0) {
+    const seen = accounts.pages.map((p) => p.pageName || p.pageId).join(", ");
+    throw new Error(
+      `None of the Facebook Pages this login can access match ${account.name}` +
+        `${account.defaultUsername ? ` (@${account.defaultUsername})` : ""}. Pages found: ${seen}. ` +
+        `Log in as an admin of the ${account.name} Page and tick it (and its Instagram) in the Meta permission dialog.`
+    );
+  }
   const igAccount = primaryPage?.instagram || null;
 
   // Step 5: Store everything

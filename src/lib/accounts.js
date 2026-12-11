@@ -139,7 +139,7 @@ export const BUILTIN_ACCOUNTS = {
     logo: "C",
     ...ACCOUNT_COLOR_PRESETS.emerald,
     accentColor: "emerald",
-    defaultUsername: "ccis.india",
+    defaultUsername: "ccisjaipur.official",
     youtubeChannel: "",
     storagePrefix: "ccis",
     brand: { audience: null, values: null, tone: null, avoidWords: null },
