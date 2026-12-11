@@ -76,6 +76,30 @@ export function canAccessTargets(claims) {
   return hasFullStudioAccess(claims) || isAuditorRole(claims);
 }
 
+/** Sibling LinkedIn Growth Tool access (`linkedin` role or Super Admin). */
+export function canAccessLinkedinTool(claims) {
+  if (!claims) return false;
+  return isSuperAdmin(claims) || rolesOf(claims).includes("linkedin");
+}
+
+/** Sibling AI Podcast Studio access (`podcast` role or Super Admin). */
+export function canAccessPodcastTool(claims) {
+  if (!claims) return false;
+  return isSuperAdmin(claims) || rolesOf(claims).includes("podcast");
+}
+
+/** Server/client check for sibling SSO target authorization. */
+export function canIssueSsoTokenForTarget(claims, target = "") {
+  if (!claims) return false;
+  if (isSuperAdmin(claims)) return true;
+  const clean = String(target || "").toLowerCase().trim();
+  if (clean === "linkedin") return canAccessLinkedinTool(claims);
+  if (clean === "podcast") return canAccessPodcastTool(claims);
+  if (clean === "social_media") return hasToolAccess(claims);
+  // Unknown/omitted target: only users with at least one sibling tool role may hop.
+  return canAccessLinkedinTool(claims) || canAccessPodcastTool(claims);
+}
+
 /** Whether a user may read/act on `accountId` (empty allowedAccounts = all accounts). */
 export function canAccessAccount(claims, accountId) {
   if (!claims) return false;

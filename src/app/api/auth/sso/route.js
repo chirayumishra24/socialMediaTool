@@ -1,18 +1,30 @@
 import { NextResponse } from "next/server";
 import { getUserByEmail } from "@/lib/db";
-import { toPublicUser } from "@/lib/auth/core";
+import { toPublicUser, canIssueSsoTokenForTarget } from "@/lib/auth/core";
 import { requireSession, setSessionCookie, issueSsoToken, verifySsoToken } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/auth/sso — issue a 60-second token for hopping to a sibling tool.
- * Any signed-in user may ask, including one without this tool's role.
+ * GET /api/auth/sso?target=linkedin|podcast — issue a 60-second token for hopping
+ * to a sibling tool, strictly enforcing the caller's role in the user store.
  * Format: docs/sso-token.md.
  */
 export async function GET(req) {
   const auth = requireSession(req, { anyUser: true });
   if (auth.response) return auth.response;
+
+  const { searchParams } = new URL(req.url);
+  const target = String(searchParams.get("target") || "").trim();
+  const dbUser = await getUserByEmail(auth.session.sub).catch(() => null);
+  const effectiveUser = dbUser ? toPublicUser(dbUser) : auth.session;
+
+  if (!canIssueSsoTokenForTarget(effectiveUser, target)) {
+    return NextResponse.json(
+      { ok: false, error: `You do not have access to the ${target || "requested"} tool.` },
+      { status: 403 }
+    );
+  }
 
   try {
     return NextResponse.json({ ok: true, token: issueSsoToken(auth.session.sub) });

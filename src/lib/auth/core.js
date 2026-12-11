@@ -186,6 +186,9 @@ import {
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
   canAccessTargets,
+  canAccessLinkedinTool,
+  canAccessPodcastTool,
+  canIssueSsoTokenForTarget,
   canAccessAccount,
 } from "./roles.js";
 
@@ -199,6 +202,9 @@ export {
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
   canAccessTargets,
+  canAccessLinkedinTool,
+  canAccessPodcastTool,
+  canIssueSsoTokenForTarget,
   canAccessAccount,
 };
 

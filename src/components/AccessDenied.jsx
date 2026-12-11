@@ -77,7 +77,7 @@ export default function AccessDenied() {
                     href={app.url}
                     onClick={(e) => {
                       e.preventDefault();
-                      openSiblingApp(app.url);
+                      openSiblingApp(app.url, app.id);
                     }}
                     className="flex items-center justify-between p-5 bg-slate-50 hover:bg-slate-100/70 border border-slate-100 hover:border-slate-200 rounded-2xl group transition-all"
                   >

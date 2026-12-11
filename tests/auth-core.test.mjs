@@ -15,6 +15,9 @@ import {
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
   canAccessTargets,
+  canAccessLinkedinTool,
+  canAccessPodcastTool,
+  canIssueSsoTokenForTarget,
   canAccessAccount,
   isSuperAdmin,
   LOGIN_POLICY,
@@ -241,4 +244,30 @@ test("throttleKey is stable, case-insensitive and does not contain the input", (
   assert.equal(throttleKey("email", "A@B.com "), throttleKey("email", "a@b.com"));
   assert.notEqual(throttleKey("email", "a@b.com"), throttleKey("ip", "a@b.com"));
   assert.ok(!throttleKey("email", "a@b.com").includes("a@b"));
+});
+
+test("sibling SSO tool permissions reject unassigned users and enforce linkedin/podcast roles", () => {
+  const analyticsUser = { sub: "amrita@x.org", roles: ["analytics_instagram", "analytics_youtube"], isAdmin: false };
+  const linkedinUser = { sub: "li@x.org", roles: ["linkedin"], isAdmin: false };
+  const podcastUser = { sub: "pod@x.org", roles: ["podcast"], isAdmin: false };
+  const smeUser = { sub: "sme@x.org", roles: ["sme", "social_media"], isAdmin: false };
+  const adminUser = { sub: "pa2@skillizee.io", roles: ["superadmin"], isAdmin: true };
+
+  assert.equal(canAccessLinkedinTool(analyticsUser), false);
+  assert.equal(canAccessPodcastTool(analyticsUser), false);
+  assert.equal(canIssueSsoTokenForTarget(analyticsUser, "linkedin"), false);
+  assert.equal(canIssueSsoTokenForTarget(analyticsUser, "podcast"), false);
+  assert.equal(canIssueSsoTokenForTarget(analyticsUser, ""), false);
+
+  assert.equal(canIssueSsoTokenForTarget(smeUser, "linkedin"), false);
+  assert.equal(canIssueSsoTokenForTarget(smeUser, "podcast"), false);
+  assert.equal(canIssueSsoTokenForTarget(smeUser, "social_media"), true);
+
+  assert.equal(canIssueSsoTokenForTarget(linkedinUser, "linkedin"), true);
+  assert.equal(canIssueSsoTokenForTarget(linkedinUser, "podcast"), false);
+  assert.equal(canIssueSsoTokenForTarget(podcastUser, "podcast"), true);
+  assert.equal(canIssueSsoTokenForTarget(podcastUser, "linkedin"), false);
+
+  assert.equal(canIssueSsoTokenForTarget(adminUser, "linkedin"), true);
+  assert.equal(canIssueSsoTokenForTarget(adminUser, "podcast"), true);
 });

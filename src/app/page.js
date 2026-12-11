@@ -33,8 +33,6 @@ import {
   Plus,
   Compass,
   Camera,
-  Sun,
-  Moon,
   ArrowRight,
   CheckCircle2,
   Repeat,
@@ -157,6 +155,8 @@ function AppContent({ defaultTab = "dashboard" }) {
     canInstagramAnalytics,
     canYoutubeAnalytics,
     canTargets,
+    canLinkedinTool,
+    canPodcastTool,
     roleLabel,
     logout,
   } = useAuth();
@@ -172,7 +172,6 @@ function AppContent({ defaultTab = "dashboard" }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
   const [isAccountSwitcherOpen, setIsAccountSwitcherOpen] = useState(false);
   useEscapeKey(isMobileMenuOpen || isCreateMenuOpen || isAccountSwitcherOpen, () => {
     setIsMobileMenuOpen(false);
@@ -191,9 +190,6 @@ function AppContent({ defaultTab = "dashboard" }) {
         const acctParam = params.get("account");
         if (acctParam) switchAccount(acctParam);
         setActiveTab("youtube-analytics");
-      }
-      if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        // dark mode preference detected
       }
     }
   }, [switchAccount]);
@@ -280,20 +276,6 @@ function AppContent({ defaultTab = "dashboard" }) {
       setActiveTab(firstAllowedTab);
     }
   }, [user, hasAccess, allowedTabs, activeTab, firstAllowedTab]);
-
-  const toggleDarkMode = () => {
-    setIsDarkMode((prev) => {
-      const next = !prev;
-      if (typeof document !== "undefined") {
-        if (next) {
-          document.documentElement.classList.add("dark");
-        } else {
-          document.documentElement.classList.remove("dark");
-        }
-      }
-      return next;
-    });
-  };
 
   const handleResearchComplete = (ctx) => setResearchContext(ctx);
 
@@ -505,7 +487,7 @@ function AppContent({ defaultTab = "dashboard" }) {
               )}
             </nav>
 
-            {/* Mobile User Profile & Theme Toggle */}
+            {/* Mobile User Profile */}
             <div className="border-t border-slate-100 dark:border-slate-800 pt-4 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-bold flex items-center justify-center text-xs shadow-sm">
@@ -517,12 +499,6 @@ function AppContent({ defaultTab = "dashboard" }) {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={toggleDarkMode}
-                  className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                >
-                  {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                </button>
                 <button
                   onClick={() => {
                     setIsMobileMenuOpen(false);
@@ -756,80 +732,108 @@ function AppContent({ defaultTab = "dashboard" }) {
 
         {/* Bottom Section: Connected Apps & User Footer */}
         <div className="flex flex-col gap-2.5 w-full shrink-0 pt-2 border-t border-slate-100 dark:border-slate-800">
-          {/* Connected Social Suite Apps */}
-          {!isSidebarCollapsed ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">
-                Connected Apps
-              </span>
-              <div className="flex items-center justify-between gap-1.5 px-0.5">
-                <SocialIcon
-                  color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
-                  icon={Instagram}
-                  label="Instagram Analytics"
-                  onClick={() => {
-                    if (canInstagramAnalytics) setActiveTab("instagram-analytics");
-                  }}
-                />
-                <SocialIcon
-                  color="bg-[#0077b5]"
-                  icon={Linkedin}
-                  label="LinkedIn Tool"
-                  onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app")}
-                />
-                <SocialIcon
-                  color="bg-[#ff0000]"
-                  icon={Youtube}
-                  label="YouTube Analytics"
-                  onClick={() => {
-                    if (canYoutubeAnalytics) setActiveTab("youtube-analytics");
-                    else if (canInstagramAnalytics) setActiveTab("analytics");
-                  }}
-                />
-                <SocialIcon
-                  color="bg-indigo-600"
-                  icon={Mic}
-                  label="Podcast Studio"
-                  onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/")}
-                />
+          {/* Connected Social Suite Apps (strictly role-gated) */}
+          {(canInstagramAnalytics || canLinkedinTool || canYoutubeAnalytics || canPodcastTool) && (
+            !isSidebarCollapsed ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">
+                  Connected Apps
+                </span>
+                <div className="flex items-center gap-1.5 px-0.5 flex-wrap">
+                  {canInstagramAnalytics && (
+                    <SocialIcon
+                      color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
+                      icon={Instagram}
+                      label="Instagram Analytics"
+                      onClick={() => setActiveTab("instagram-analytics")}
+                    />
+                  )}
+                  {canLinkedinTool && (
+                    <SocialIcon
+                      color="bg-[#0077b5]"
+                      icon={Linkedin}
+                      label="LinkedIn Tool"
+                      onClick={() =>
+                        openSiblingApp(
+                          process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app",
+                          "linkedin"
+                        )
+                      }
+                    />
+                  )}
+                  {canYoutubeAnalytics && (
+                    <SocialIcon
+                      color="bg-[#ff0000]"
+                      icon={Youtube}
+                      label="YouTube Analytics"
+                      onClick={() => setActiveTab("youtube-analytics")}
+                    />
+                  )}
+                  {canPodcastTool && (
+                    <SocialIcon
+                      color="bg-indigo-600"
+                      icon={Mic}
+                      label="Podcast Studio"
+                      onClick={() =>
+                        openSiblingApp(
+                          process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/",
+                          "podcast"
+                        )
+                      }
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/70 dark:bg-slate-800/70 rounded-xl justify-items-center w-full max-w-[62px] mx-auto shadow-inner">
-              <SocialIcon
-                size="sm"
-                color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
-                icon={Instagram}
-                label="Instagram Analytics"
-                onClick={() => {
-                  if (canInstagramAnalytics) setActiveTab("instagram-analytics");
-                }}
-              />
-              <SocialIcon
-                size="sm"
-                color="bg-[#0077b5]"
-                icon={Linkedin}
-                label="LinkedIn Tool"
-                onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app")}
-              />
-              <SocialIcon
-                size="sm"
-                color="bg-[#ff0000]"
-                icon={Youtube}
-                label="YouTube Analytics"
-                onClick={() => {
-                  if (canYoutubeAnalytics) setActiveTab("youtube-analytics");
-                  else if (canInstagramAnalytics) setActiveTab("analytics");
-                }}
-              />
-              <SocialIcon
-                size="sm"
-                color="bg-indigo-600"
-                icon={Mic}
-                label="Podcast Studio"
-                onClick={() => openSiblingApp(process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/")}
-              />
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/70 dark:bg-slate-800/70 rounded-xl justify-items-center w-full max-w-[62px] mx-auto shadow-inner">
+                {canInstagramAnalytics && (
+                  <SocialIcon
+                    size="sm"
+                    color="bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600"
+                    icon={Instagram}
+                    label="Instagram Analytics"
+                    onClick={() => setActiveTab("instagram-analytics")}
+                  />
+                )}
+                {canLinkedinTool && (
+                  <SocialIcon
+                    size="sm"
+                    color="bg-[#0077b5]"
+                    icon={Linkedin}
+                    label="LinkedIn Tool"
+                    onClick={() =>
+                      openSiblingApp(
+                        process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://linkedin-tool-one.vercel.app",
+                        "linkedin"
+                      )
+                    }
+                  />
+                )}
+                {canYoutubeAnalytics && (
+                  <SocialIcon
+                    size="sm"
+                    color="bg-[#ff0000]"
+                    icon={Youtube}
+                    label="YouTube Analytics"
+                    onClick={() => setActiveTab("youtube-analytics")}
+                  />
+                )}
+                {canPodcastTool && (
+                  <SocialIcon
+                    size="sm"
+                    color="bg-indigo-600"
+                    icon={Mic}
+                    label="Podcast Studio"
+                    onClick={() =>
+                      openSiblingApp(
+                        process.env.NEXT_PUBLIC_PODCAST_URL || "https://skillizee-products.web.app/",
+                        "podcast"
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )
           )}
 
           {/* User Profile & Log Out Footer in Sidebar */}
@@ -859,13 +863,6 @@ function AppContent({ defaultTab = "dashboard" }) {
             )}
 
             <div className={`flex items-center ${isSidebarCollapsed ? "flex-col gap-1.5 w-full" : "gap-1"}`}>
-              <button
-                onClick={toggleDarkMode}
-                title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-                className="w-7 h-7 rounded-lg bg-slate-100/60 dark:bg-slate-800/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition-all cursor-pointer flex items-center justify-center shrink-0"
-              >
-                {isDarkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              </button>
               <button
                 onClick={logout}
                 title="Log Out"
@@ -965,15 +962,6 @@ function AppContent({ defaultTab = "dashboard" }) {
               className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 transition-all cursor-pointer"
             >
               <Command className="w-4 h-4" />
-            </button>
-
-            {/* Dark/Light Mode Toggle */}
-            <button
-              onClick={toggleDarkMode}
-              title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 transition-all cursor-pointer"
-            >
-              {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
             </button>
 
             {/* User Profile Badge */}

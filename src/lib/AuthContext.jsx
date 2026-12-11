@@ -10,6 +10,8 @@ import {
   canAccessInstagramAnalytics,
   canAccessYoutubeAnalytics,
   canAccessTargets,
+  canAccessLinkedinTool,
+  canAccessPodcastTool,
   canAccessAccount,
 } from "./auth/roles";
 
@@ -107,6 +109,8 @@ export function AuthProvider({ children }) {
   const canInstagramAnalytics = canAccessInstagramAnalytics(user);
   const canYoutubeAnalytics = canAccessYoutubeAnalytics(user);
   const canTargets = canAccessTargets(user);
+  const canLinkedinTool = canAccessLinkedinTool(user);
+  const canPodcastTool = canAccessPodcastTool(user);
   const roleLabel = isSuperAdminUser
     ? "Super Admin"
     : isSme
@@ -132,6 +136,8 @@ export function AuthProvider({ children }) {
         canInstagramAnalytics,
         canYoutubeAnalytics,
         canTargets,
+        canLinkedinTool,
+        canPodcastTool,
         roleLabel,
         canAccessAccount: (accountId) => canAccessAccount(user, accountId),
         refreshUser: loadCurrentUser,
