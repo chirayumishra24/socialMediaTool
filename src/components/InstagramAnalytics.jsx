@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Hash,
   UserPlus,
+  FileSpreadsheet,
 } from "lucide-react";
 import {
   AreaChart,
@@ -42,6 +43,8 @@ import {
   bestPublishDay,
   interactionsOf,
 } from "@/lib/post-metrics";
+import { exportToXlsx } from "@/lib/export/excel-exporter";
+import { buildInstagramSheets } from "@/lib/export/analytics-workbook";
 
 function InstagramIcon(props) {
   return (
@@ -216,6 +219,20 @@ export default function InstagramAnalytics() {
   const isRefreshing = overviewQuery.refreshing || scrapeQuery.refreshing;
   const isLoading = scrapeQuery.loading && overviewQuery.loading;
   const lastSyncedAt = scrapeQuery.fetchedAt || overviewQuery.fetchedAt;
+  const canExport = Boolean(overview || posts.length);
+
+  const handleExport = () => {
+    exportToXlsx(
+      `${isCustomHandle ? displayHandle : activeAccount.id}_instagram_analysis`,
+      buildInstagramSheets({
+        accountName: isCustomHandle ? `@${displayHandle}` : activeAccount.name,
+        handle: displayHandle,
+        overview,
+        posts,
+        followers,
+      })
+    );
+  };
 
   return (
     <div className="p-6 lg:p-10 max-w-6xl mx-auto space-y-8 animate-fade-in">
@@ -273,6 +290,16 @@ export default function InstagramAnalytics() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
             <span>{isRefreshing ? "Syncing" : lastSyncedAt ? formatCacheAge(lastSyncedAt) : "Sync"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={!canExport}
+            title={canExport ? "Download this analysis as an Excel workbook" : "Load data before exporting"}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Export Excel</span>
           </button>
         </form>
       </div>

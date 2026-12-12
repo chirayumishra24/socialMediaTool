@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Light theme only: `dark:` utilities apply under a `.dark` class, which the app never sets,
+   instead of following the OS prefers-color-scheme setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-card: var(--bg-card);

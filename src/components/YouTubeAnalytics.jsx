@@ -21,6 +21,7 @@ import {
   Globe,
   Share2,
   Compass,
+  FileSpreadsheet,
 } from "lucide-react";
 import {
   AreaChart,
@@ -58,6 +59,8 @@ import { useAuth } from "@/lib/AuthContext";
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
+import { exportToXlsx } from "@/lib/export/excel-exporter";
+import { buildYouTubeSheets } from "@/lib/export/analytics-workbook";
 
 const fmtInt = (n) => (n == null ? "—" : Math.round(n).toLocaleString());
 
@@ -182,6 +185,15 @@ export default function YouTubeAnalytics() {
   const v2Connected = Boolean(v2?.connected);
   const v2Overview = v2?.overview;
   const hasAnyTarget = Boolean(submittedChannel || defaultChannel || v2Connected || data?.configured);
+  const canExport = Boolean(channel || recentVideos.length || v2Overview);
+
+  const handleExport = () => {
+    const fileStem = submittedChannel ? submittedChannel.replace(/[^\w.-]/g, "") || "channel" : activeAccount.id;
+    exportToXlsx(
+      `${fileStem}_youtube_analysis`,
+      buildYouTubeSheets({ accountName: submittedChannel ? channel?.title || submittedChannel : activeAccount.name, data })
+    );
+  };
 
   const filteredSortedVideos = useMemo(() => {
     const filtered = recentVideos.filter((v) => {
@@ -261,6 +273,18 @@ export default function YouTubeAnalytics() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${ytQuery.refreshing ? "animate-spin" : ""}`} />
               <span>{ytQuery.refreshing ? "Syncing" : ytQuery.fetchedAt ? formatCacheAge(ytQuery.fetchedAt) : "Sync"}</span>
+            </button>
+          )}
+          {hasAnyTarget && (
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={!canExport}
+              title={canExport ? "Download this analysis as an Excel workbook" : "Load data before exporting"}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Export Excel</span>
             </button>
           )}
           {hasFullStudio && (

@@ -3,6 +3,24 @@
  * Exports campaign performance, audience reach, and hashtag data into downloadable spreadsheets.
  */
 
+import { buildXlsx } from "./xlsx-writer.js";
+
+/** Download a multi-sheet .xlsx workbook: sheets = [{ name, rows: [[...], ...] }]. */
+export function exportToXlsx(filename, sheets) {
+  if (!sheets || !sheets.length) return;
+  const blob = new Blob([buildXlsx(sheets)], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", `${filename}_${new Date().toISOString().split("T")[0]}.xlsx`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function exportToCSV(filename, rows) {
   if (!rows || !rows.length) return;
 
