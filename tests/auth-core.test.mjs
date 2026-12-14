@@ -187,6 +187,15 @@ test("analytics-only roles gate Instagram/YouTube analytics vs full studio and a
   assert.equal(decideApiAccess({ pathname: "/api/meta/instagram/scrape", session: ytOnly }).status, 403);
   assert.equal(decideApiAccess({ pathname: "/api/meta/publish", session: ytOnly }).status, 403);
 
+  // Daily history is open to either analytics role (the route checks the platform scope);
+  // Facebook page insights follow the Instagram analytics role.
+  assert.equal(decideApiAccess({ pathname: "/api/analytics/history", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/analytics/history", session: ytOnly }).allow, true);
+  const linkedinOnly = { sub: "l", roles: ["linkedin"], isAdmin: false };
+  assert.equal(decideApiAccess({ pathname: "/api/analytics/history", session: linkedinOnly }).status, 403);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/facebook/insights", session: igOnly }).allow, true);
+  assert.equal(decideApiAccess({ pathname: "/api/meta/facebook/insights", session: ytOnly }).status, 403);
+
   // SME (Social Media Manager): complete tool + targets EXCEPT ID creation (/api/admin/*)
   const sme = { sub: "sme@skillizee.io", roles: ["sme", "social_media"], isAdmin: false };
   assert.equal(hasFullStudioAccess(sme), true);

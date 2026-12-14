@@ -215,6 +215,7 @@ const INSTAGRAM_ANALYTICS_API_PATHS = [
   "/api/meta/insights/deep",
   "/api/meta/instagram/scrape",
   "/api/meta/facebook/posts",
+  "/api/meta/facebook/insights",
 ];
 
 /**
@@ -245,6 +246,13 @@ export function decideApiAccess({ pathname, session }) {
     return canAccessYoutubeAnalytics(session)
       ? { allow: true }
       : { allow: false, status: 403, error: "YouTube Analytics access required" };
+  }
+  // Daily history: the route itself checks the Instagram or YouTube scope
+  // for the platform requested.
+  if (pathname === "/api/analytics/history") {
+    return canAccessInstagramAnalytics(session) || canAccessYoutubeAnalytics(session)
+      ? { allow: true }
+      : { allow: false, status: 403, error: "Analytics access required" };
   }
   if (INSTAGRAM_ANALYTICS_API_PATHS.includes(pathname)) {
     return canAccessInstagramAnalytics(session)
