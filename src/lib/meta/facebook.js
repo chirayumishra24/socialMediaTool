@@ -45,6 +45,7 @@ async function fbGraphRequest(path, params = {}, usePageToken = true, accountId)
     const message =
       payload?.error?.message || `Facebook API failed with status ${response.status}`;
     const err = new Error(message);
+    err.metaCode = payload?.error?.code ?? null;
     if (payload?.error?.code === 190 || payload?.error?.type === "OAuthException") {
       err.metaTokenExpired = true;
     }

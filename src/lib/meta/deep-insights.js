@@ -15,6 +15,7 @@ import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from 
 import { getFacebookPageCredentials } from "./meta-auth";
 import { summarizeFollowerSeries } from "../post-metrics";
 import { formatWeekLabel, isValidDateRange, parseUtcDate } from "../week-filter";
+import { classifyMetaError } from "./meta-errors";
 
 // ─── Concurrency ───────────────────────────────────────────────
 
@@ -185,7 +186,12 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
   return results;
 }
 
-async function fetchTotalValueMetric(igId, metric, since, until, accountId) {
+/**
+ * One account-level total_value metric. A failure still returns null (the card
+ * shows "—"), but the reason is recorded in `errors[metric]` so the UI can say
+ * why instead of leaving the card blank.
+ */
+async function fetchTotalValueMetric(igId, metric, since, until, accountId, errors) {
   try {
     const payload = await graphRequest(
       `/${igId}/insights`,
@@ -194,7 +200,11 @@ async function fetchTotalValueMetric(igId, metric, since, until, accountId) {
     );
     const val = payload?.data?.[0]?.total_value?.value;
     return typeof val === "number" ? val : null;
-  } catch {
+  } catch (err) {
+    if (errors && !errors[metric]) {
+      const { kind, code, message, fix } = classifyMetaError(err);
+      errors[metric] = { kind, code, message, fix };
+    }
     return null;
   }
 }
@@ -222,6 +232,8 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
   const selEndSecRaw = hasSelectedWeek ? Math.floor(parseUtcDate(endDate).getTime() / 1000) + 86400 : null;
   const selUntilSec = hasSelectedWeek ? Math.min(selEndSecRaw, until) : null;
   const canQuerySelectedWeek = Boolean(hasSelectedWeek && selUntilSec > selStartSec);
+  // metric name → { kind, code, message, fix } for every metric Meta refused.
+  const metricErrors = {};
 
   const followerSince = hasSelectedWeek
     ? Math.max(until - 30 * 86400, Math.min(since28, selStartSec))
@@ -250,14 +262,14 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
       graphRequest(`/${igId}`, { fields: "username,followers_count,follows_count,media_count" }, accountId),
       graphRequest(`/${igId}/insights`, { metric: "follower_count", period: "day", since: followerSince, until }, accountId).catch(() => null),
       fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "views", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "reach", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "accounts_engaged", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "total_interactions", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "profile_views", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "saves", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "shares", selStartSec, selUntilSec, accountId) : null,
-      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "website_clicks", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "views", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "reach", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "accounts_engaged", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "total_interactions", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "profile_views", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "saves", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "shares", selStartSec, selUntilSec, accountId, metricErrors) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "website_clicks", selStartSec, selUntilSec, accountId, metricErrors) : null,
     ]);
 
     const rawFollowerValues = (followerSeriesRes?.data?.[0]?.values || []).map((v) => ({
@@ -330,6 +342,7 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
             topAgeGender: topEntries(demographics.genderAge, 4),
           }
         : null,
+      metricErrors,
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -354,19 +367,19 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
   ] = await Promise.all([
     graphRequest(`/${igId}`, { fields: "username,followers_count,follows_count,media_count" }, accountId),
     graphRequest(`/${igId}/insights`, { metric: "follower_count", period: "day", since: since28, until }, accountId).catch(() => null),
-    fetchTotalValueMetric(igId, "views", since7, until, accountId),
-    fetchTotalValueMetric(igId, "views", since28, until, accountId),
-    fetchTotalValueMetric(igId, "reach", since7, until, accountId),
-    fetchTotalValueMetric(igId, "reach", since28, until, accountId),
-    fetchTotalValueMetric(igId, "accounts_engaged", since7, until, accountId),
-    fetchTotalValueMetric(igId, "accounts_engaged", since28, until, accountId),
-    fetchTotalValueMetric(igId, "total_interactions", since7, until, accountId),
-    fetchTotalValueMetric(igId, "total_interactions", since28, until, accountId),
-    fetchTotalValueMetric(igId, "profile_views", since7, until, accountId),
-    fetchTotalValueMetric(igId, "profile_views", since28, until, accountId),
-    fetchTotalValueMetric(igId, "saves", since28, until, accountId),
-    fetchTotalValueMetric(igId, "shares", since28, until, accountId),
-    fetchTotalValueMetric(igId, "website_clicks", since28, until, accountId),
+    fetchTotalValueMetric(igId, "views", since7, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "views", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "reach", since7, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "reach", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "accounts_engaged", since7, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "accounts_engaged", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "total_interactions", since7, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "total_interactions", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "profile_views", since7, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "profile_views", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "saves", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "shares", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "website_clicks", since28, until, accountId, metricErrors),
     fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
   ]);
 
@@ -411,6 +424,7 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
           topAgeGender: topEntries(demographics.genderAge, 4),
         }
       : null,
+    metricErrors,
     fetchedAt: new Date().toISOString(),
   };
 }

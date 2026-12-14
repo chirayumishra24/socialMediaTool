@@ -47,6 +47,8 @@ import {
 } from "@/lib/post-metrics";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
 import { buildInstagramSheets } from "@/lib/export/analytics-workbook";
+import { firstMetricIssue } from "@/lib/meta/meta-errors";
+import MetricIssueNote from "./MetricIssueNote";
 
 function InstagramIcon(props) {
   return (
@@ -184,6 +186,11 @@ export default function InstagramAnalytics() {
   const weekMetrics = overview?.windows?.week || {};
   const monthMetrics = overview?.windows?.month || {};
   const activeMetrics = selectedWeek ? selWeekOverview || weekMetrics : monthMetrics;
+  // Why a measured card is empty (Meta's reason + fix). Custom handles have no account insights by design.
+  const metricIssue = (metrics) =>
+    isCustomHandle || overviewQuery.loading
+      ? null
+      : firstMetricIssue(overviewQuery.data, metrics) || (overviewQuery.error ? { message: overviewQuery.error } : null);
 
   const followerChartData = useMemo(() => {
     if (selectedWeek) {
@@ -434,6 +441,7 @@ export default function InstagramAnalytics() {
                   ? `Reach: ${fmtInt(activeMetrics?.reach)} · Engaged: ${fmtInt(activeMetrics?.accountsEngaged)}`
                   : `7d Views: ${fmtInt(weekMetrics.views)} · 28d Reach: ${fmtInt(monthMetrics.reach)}`}
               </p>
+              <MetricIssueNote issue={metricIssue(["views", "reach"])} />
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
@@ -469,6 +477,7 @@ export default function InstagramAnalytics() {
               <p className="text-[11px] text-slate-500 mt-1">
                 Saves: {fmtInt(activeMetrics?.saves)} · Shares: {fmtInt(activeMetrics?.shares)}
               </p>
+              <MetricIssueNote issue={metricIssue(["profile_views", "saves", "shares"])} />
             </div>
           </div>
 

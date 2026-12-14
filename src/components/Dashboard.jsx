@@ -45,6 +45,8 @@ import {
   Cell,
 } from "recharts";
 import { summarizePosts, rankPosts, weeklyInteractions, hashtagLift, bestPublishDay, interactionsOf } from "@/lib/post-metrics";
+import { firstMetricIssue } from "@/lib/meta/meta-errors";
+import MetricIssueNote from "./MetricIssueNote";
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
@@ -172,6 +174,15 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
   const fg = overview?.followerGrowth || null;
   const weekMetrics = overview?.windows?.week || {};
   const monthMetrics = overview?.windows?.month || {};
+  // Why a measured card is empty (Meta's reason + fix), once loading is done.
+  const metricIssue = (metrics) =>
+    overviewQuery.loading
+      ? null
+      : firstMetricIssue(overviewQuery.data, metrics) || (overviewQuery.error ? { message: overviewQuery.error } : null);
+  const tokenAlert =
+    statusIsCurrent && metaStatus.connected && ["expired", "expiring_soon"].includes(metaStatus.tokenHealth)
+      ? metaStatus
+      : null;
   const followerSeriesAll = fg?.series || [];
   const followerChartData = useMemo(
     () => (followerWindow === "week" ? followerSeriesAll.slice(-7) : followerSeriesAll),
@@ -276,6 +287,38 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
         </div>
       ) : null}
 
+      {/* ─── TOKEN EXPIRY BANNER ───────────────────────────────────────── */}
+      {tokenAlert ? (
+        <div
+          role="alert"
+          className={`rounded-3xl p-5 flex items-center gap-4 border shadow-sm ${
+            tokenAlert.tokenHealth === "expired"
+              ? "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900"
+              : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900"
+          }`}
+        >
+          <div
+            className={`w-11 h-11 rounded-2xl text-white flex items-center justify-center shrink-0 ${
+              tokenAlert.tokenHealth === "expired" ? "bg-rose-600" : "bg-amber-500"
+            }`}
+          >
+            <Clock className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-sm font-black text-slate-900 dark:text-white">
+              {tokenAlert.tokenHealth === "expired"
+                ? `The Meta access token for ${activeAccount.name} has expired`
+                : `The Meta access token for ${activeAccount.name} expires in ${tokenAlert.daysUntilExpiry} day${tokenAlert.daysUntilExpiry === 1 ? "" : "s"}`}
+            </h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1 leading-relaxed">
+              {tokenAlert.isDirectToken
+                ? "Generate a new token, extend it in Meta's Access Token Debugger and save it under Admin → Brand Accounts → Edit / Connect. Instagram data stops updating once it expires."
+                : "The tool will try to refresh it automatically. If this warning stays, reconnect from Settings → Meta Channels."}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       {/* ─── ROW 1: EXECUTIVE KPI SUMMARY (4 CARDS) ────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         
@@ -331,9 +374,10 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 Weekly (7d): {fmtInt(weekMetrics.views)}
               </span>
               <span className="text-slate-500 dark:text-slate-400 font-medium">
-                {weekMetrics.views != null ? `${fmtInt(weekMetrics.views / 7)}/day avg` : "Loading Meta insights…"}
+                {weekMetrics.views != null ? `${fmtInt(weekMetrics.views / 7)}/day avg` : overviewQuery.loading ? "Loading Meta insights…" : null}
               </span>
             </div>
+            <MetricIssueNote issue={metricIssue(["views"])} />
           </div>
         </div>
 
@@ -365,6 +409,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 28d: {fmtInt(monthMetrics.reach)}
               </span>
             </div>
+            <MetricIssueNote issue={metricIssue(["reach"])} />
           </div>
         </div>
 
@@ -394,6 +439,7 @@ export default function Dashboard({ onNavigate, onStartResearch, onGoToStudio })
                 Link clicks: {fmtInt(monthMetrics.websiteClicks)}
               </span>
             </div>
+            <MetricIssueNote issue={metricIssue(["profile_views", "website_clicks"])} />
           </div>
         </div>
 

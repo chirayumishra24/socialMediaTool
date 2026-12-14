@@ -13,6 +13,7 @@ import { assertAccountId, getAccountById } from "../accounts";
 import { getMetaConfig, buildGraphUrl, GRAPH_API_BASE } from "./meta-config";
 import { selectPrimaryMetaPage } from "./publish-rules";
 import { clearAccountResponseCache } from "./response-cache";
+import { parseDebugToken, missingReadScopes } from "./connection-checks";
 
 // ─── Token Storage (Firestore or in-memory fallback) ───────────
 
@@ -502,6 +503,45 @@ export async function completeOAuthFlow(code, accountId) {
 }
 
 /**
+ * Ask Meta for a token's validity, expiry and granted scopes via /debug_token.
+ * The token inspects itself first (works whichever app issued it — e.g. a
+ * Graph API Explorer token from another app), then the account's app token.
+ * Returns null when Meta can't be asked; callers treat that as "expiry unknown".
+ */
+export async function inspectAccessToken(token, accountId) {
+  assertAccountId(accountId, "inspectAccessToken");
+  if (!token) return null;
+  const { config } = getMetaConfig(accountId);
+  const inspectors = [token];
+  if (config.appId && config.appSecret) inspectors.push(`${config.appId}|${config.appSecret}`);
+
+  for (const inspector of inspectors) {
+    try {
+      const url = buildGraphUrl("/debug_token", { input_token: token, access_token: inspector }, undefined, accountId);
+      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+      const info = parseDebugToken(await res.json().catch(() => ({})));
+      if (info) return info;
+    } catch {
+      // Network/timeout — try the next inspector.
+    }
+  }
+  return null;
+}
+
+/** Token-document fields recorded from an inspection (never undefined: Firestore rejects it). */
+function inspectionFields(info) {
+  return {
+    expiresAt: info?.expiresAt ?? null,
+    tokenNeverExpires: Boolean(info?.neverExpires),
+    dataAccessExpiresAt: info?.dataAccessExpiresAt ?? null,
+    tokenScopes: info?.scopes ?? [],
+    tokenAppId: info?.appId ?? null,
+    tokenType: info?.type ?? null,
+    tokenInspectedAt: new Date().toISOString(),
+  };
+}
+
+/**
  * Connect an account directly using an Access Token + Instagram Business Account ID
  * (and optional Facebook Page ID) without an interactive OAuth round-trip.
  * Validates the token and discovers the IG handle/avatar from Meta Graph API.
@@ -563,9 +603,15 @@ export async function saveDirectMetaCredentials(
     };
   }
 
+  // Record the real expiry so the UI can warn before a pasted token dies.
+  const inspection = await inspectAccessToken(token, accountId);
+  if (inspection && !inspection.isValid) {
+    throw new Error(`Meta says this access token is invalid${inspection.error ? `: ${inspection.error}` : "."}`);
+  }
+
   const tokenData = {
     accessToken: token,
-    expiresAt: null,
+    ...inspectionFields(inspection),
     isShortLived: false,
     isDirectToken: true,
     fbPageId: fbInfo?.pageId || "",
@@ -588,8 +634,15 @@ export async function saveDirectMetaCredentials(
  * @param {string} accountId
  */
 export async function getConnectionStatus(accountId) {
-  const stored = await getTokenData(accountId);
+  let stored = await getTokenData(accountId);
   const { config, ready, missing } = getMetaConfig(accountId);
+
+  // Tokens saved before expiry tracking existed: inspect once and record the
+  // real expiry so "expiring soon" warnings work for them too.
+  if (stored?.accessToken && stored.isDirectToken && !stored.expiresAt && !stored.tokenInspectedAt) {
+    const inspection = await inspectAccessToken(stored.accessToken, accountId);
+    stored = await saveTokenData({ ...stored, ...inspectionFields(inspection) }, accountId);
+  }
 
   if (!stored && !config.accessToken) {
     return {
@@ -639,6 +692,11 @@ export async function getConnectionStatus(accountId) {
     tokenError: tokenError || undefined,
     daysUntilExpiry,
     expiresAt: expiresAt?.toISOString() || null,
+    tokenNeverExpires: Boolean(stored?.tokenNeverExpires),
+    // True when nobody knows when this token dies (env tokens, failed inspection).
+    expiryUnknown: Boolean(activeToken && !expiresAt && !stored?.tokenNeverExpires),
+    isDirectToken: Boolean(stored?.isDirectToken),
+    missingScopes: stored?.tokenScopes?.length ? missingReadScopes(stored.tokenScopes) : [],
     user: stored?.user || null,
     facebook: stored?.fbPageId
       ? { pageId: stored.fbPageId, pageName: stored.fbPageName }

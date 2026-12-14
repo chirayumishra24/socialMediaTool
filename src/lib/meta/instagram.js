@@ -86,6 +86,8 @@ export async function graphRequest(path, params = {}, accountId) {
     const err = new Error(message);
     const errCode = payload?.error?.code;
     const errType = payload?.error?.type;
+    // Kept so classifyMetaError can tell a permission refusal (#10) from an expired token (#190).
+    err.metaCode = errCode ?? null;
     if (errCode === 190 || errType === "OAuthException") {
       err.metaTokenExpired = true;
     }

@@ -43,6 +43,9 @@ export async function GET(req) {
           metaStatus: {
             connected: Boolean(meta.connected),
             tokenHealth: meta.tokenHealth || null,
+            daysUntilExpiry: meta.daysUntilExpiry ?? null,
+            tokenNeverExpires: Boolean(meta.tokenNeverExpires),
+            expiryUnknown: Boolean(meta.expiryUnknown),
             igUsername: meta.instagram?.username || acc.defaultUsername || "",
             igAccountId: meta.instagram?.accountId || "",
             fbPageName: meta.facebook?.pageName || "",

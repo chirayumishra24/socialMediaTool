@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle, Building2, Target, Key, Globe, Link2, Video, Camera } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import ConnectionReport from "./ConnectionReport";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { useAccount } from "@/lib/AccountContext";
 
@@ -65,6 +66,22 @@ export default function AdminPanel() {
   const [accAccessToken, setAccAccessToken] = useState("");
   const [accIgAccountId, setAccIgAccountId] = useState("");
   const [accFbPageId, setAccFbPageId] = useState("");
+  const [healthReports, setHealthReports] = useState({}); // accountId → connection check report
+  const [healthLoadingId, setHealthLoadingId] = useState(null);
+
+  const runHealthCheck = async (accountId) => {
+    setHealthLoadingId(accountId);
+    try {
+      const res = await fetch(`/api/admin/accounts/health?id=${encodeURIComponent(accountId)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `Connection check failed (${res.status})`);
+      setHealthReports((prev) => ({ ...prev, [accountId]: data }));
+    } catch (err) {
+      toast.error("Connection Check Failed", err.message);
+    } finally {
+      setHealthLoadingId(null);
+    }
+  };
 
   const fetchAccounts = useCallback(async () => {
     setAccountsLoading(true);
@@ -883,10 +900,8 @@ export default function AdminPanel() {
 
           <div className="space-y-3">
             {adminAccounts.map((acc) => (
-              <div
-                key={acc.id}
-                className="p-4 rounded-2xl border border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-              >
+              <div key={acc.id} className="rounded-2xl border border-slate-100 bg-slate-50/60">
+              <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-black text-slate-800">{acc.name}</span>
@@ -903,6 +918,25 @@ export default function AdminPanel() {
                     ) : (
                       <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">
                         Meta Not Connected
+                      </span>
+                    )}
+                    {acc.metaStatus?.connected && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          acc.metaStatus.tokenHealth === "expired"
+                            ? "bg-rose-100 text-rose-700"
+                            : acc.metaStatus.tokenHealth === "expiring_soon" || acc.metaStatus.expiryUnknown
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-slate-200/70 text-slate-600"
+                        }`}
+                      >
+                        {acc.metaStatus.tokenNeverExpires
+                          ? "Token never expires"
+                          : acc.metaStatus.daysUntilExpiry != null
+                            ? acc.metaStatus.daysUntilExpiry < 0
+                              ? "Token expired"
+                              : `Token expires in ${acc.metaStatus.daysUntilExpiry} days`
+                            : "Token expiry unknown"}
                       </span>
                     )}
                   </div>
@@ -926,6 +960,15 @@ export default function AdminPanel() {
                 <div className="flex items-center gap-1.5 self-end sm:self-center">
                   <button
                     type="button"
+                    onClick={() => runHealthCheck(acc.id)}
+                    disabled={healthLoadingId === acc.id}
+                    className="px-3 py-2 bg-white border border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${healthLoadingId === acc.id ? "animate-spin" : ""}`} />
+                    <span>{healthLoadingId === acc.id ? "Checking…" : "Check connection"}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => startEditAccount(acc)}
                     className="px-3 py-2 bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
@@ -943,6 +986,19 @@ export default function AdminPanel() {
                     </button>
                   )}
                 </div>
+              </div>
+              {healthReports[acc.id] && (
+                <ConnectionReport
+                  report={healthReports[acc.id]}
+                  onClose={() =>
+                    setHealthReports((prev) => {
+                      const next = { ...prev };
+                      delete next[acc.id];
+                      return next;
+                    })
+                  }
+                />
+              )}
               </div>
             ))}
             {!accountsLoading && adminAccounts.length === 0 && (
