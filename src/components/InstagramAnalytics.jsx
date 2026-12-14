@@ -35,6 +35,8 @@ import {
 import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
+import { filterItemsByWeek } from "@/lib/week-filter";
+import WeekCalendarFilter from "@/components/WeekCalendarFilter";
 import {
   summarizePosts,
   rankPosts,
@@ -99,6 +101,7 @@ export default function InstagramAnalytics() {
   const [formatFilter, setFormatFilter] = useState("all"); // "all" | "REEL" | "CAROUSEL" | "STATIC"
   const [sortBy, setSortBy] = useState("interactions"); // "interactions" | "likes" | "comments" | "engagement" | "date"
   const [viewMode, setViewMode] = useState("table"); // "table" | "cards"
+  const [selectedWeek, setSelectedWeek] = useState(null);
 
   useEffect(() => {
     setHandleInput("");
@@ -109,14 +112,23 @@ export default function InstagramAnalytics() {
     submittedHandle && submittedHandle.replace(/^@/, "").trim().toLowerCase() !== defaultHandle.toLowerCase()
   );
 
+  const overviewCacheKey = selectedWeek
+    ? `overview:${selectedWeek.startDate}:${selectedWeek.endDate}`
+    : "overview";
+
   const overviewQuery = useCachedMeta({
     accountId: activeAccount.id,
-    cacheKey: "overview",
+    cacheKey: overviewCacheKey,
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
     enabled: accountsReady && !isCustomHandle,
     fetcher: async (force, signal) => {
-      const qs = force ? "&refresh=true" : "";
-      const res = await fetch(`/api/meta/insights/overview?accountId=${activeAccount.id}${qs}`, { signal });
+      const params = new URLSearchParams({ accountId: activeAccount.id });
+      if (selectedWeek?.startDate && selectedWeek?.endDate) {
+        params.set("startDate", selectedWeek.startDate);
+        params.set("endDate", selectedWeek.endDate);
+      }
+      if (force) params.set("refresh", "true");
+      const res = await fetch(`/api/meta/insights/overview?${params.toString()}`, { signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || `Overview failed (${res.status})`);
       return data;
@@ -157,17 +169,29 @@ export default function InstagramAnalytics() {
   const overview = !isCustomHandle && overviewQuery.data?.connected ? overviewQuery.data : null;
   const liveData = scrapeQuery.data;
   const liveProfile = liveData && !liveData.needsManualInput ? liveData.profile : null;
-  const posts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
+  const allPosts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
+  const posts = useMemo(
+    () =>
+      selectedWeek
+        ? filterItemsByWeek(allPosts, selectedWeek.startDate, selectedWeek.endDate, (p) => p?.timestamp)
+        : allPosts,
+    [allPosts, selectedWeek]
+  );
   const followers = overview?.followers ?? liveProfile?.followers ?? null;
   const displayHandle = overview?.username || liveProfile?.username || targetHandle;
   const fg = overview?.followerGrowth || null;
+  const selWeekOverview = selectedWeek ? overview?.selectedWeek || null : null;
   const weekMetrics = overview?.windows?.week || {};
   const monthMetrics = overview?.windows?.month || {};
+  const activeMetrics = selectedWeek ? selWeekOverview || weekMetrics : monthMetrics;
 
   const followerChartData = useMemo(() => {
+    if (selectedWeek) {
+      return selWeekOverview?.dailyFollowers || [];
+    }
     const series = fg?.series || [];
     return followerWindow === "week" ? series.slice(-7) : series;
-  }, [fg?.series, followerWindow]);
+  }, [fg?.series, followerWindow, selectedWeek, selWeekOverview]);
 
   const summary = useMemo(() => summarizePosts(posts, followers), [posts, followers]);
   const rankedPosts = useMemo(() => rankPosts(posts), [posts]);
@@ -304,6 +328,14 @@ export default function InstagramAnalytics() {
         </form>
       </div>
 
+      {targetHandle && (
+        <WeekCalendarFilter
+          selectedWeek={selectedWeek}
+          onChange={setSelectedWeek}
+          accent="pink"
+        />
+      )}
+
       {!targetHandle && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-3">
           <InstagramIcon className="w-12 h-12 text-pink-500/40 mx-auto" />
@@ -323,7 +355,7 @@ export default function InstagramAnalytics() {
         </div>
       )}
 
-      {targetHandle && !isLoading && (scrapeQuery.error || (liveData?.needsManualInput && liveData?.reason)) && !posts.length && (
+      {targetHandle && !isLoading && (scrapeQuery.error || (liveData?.needsManualInput && liveData?.reason)) && !allPosts.length && (
         <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-3xl p-5 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -347,7 +379,7 @@ export default function InstagramAnalytics() {
         </div>
       )}
 
-      {targetHandle && (overview || posts.length > 0 || followers != null) && (
+      {targetHandle && (overview || allPosts.length > 0 || followers != null) && (
         <>
           {/* 4 KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -360,15 +392,30 @@ export default function InstagramAnalytics() {
               </div>
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Followers &amp; Growth</p>
               <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(followers)}</p>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold mt-1.5">
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  7d: {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
-                </span>
-                <span className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="text-indigo-600 dark:text-indigo-400">
-                  28d: {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
-                </span>
-              </div>
+              {selectedWeek ? (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold mt-1.5">
+                  {selWeekOverview?.followerWindowAvailable ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      Week Net: {fmtSigned(selWeekOverview.followerNetGrowth)}
+                      {selWeekOverview.followerGrowthPct != null ? ` (${fmtPct(selWeekOverview.followerGrowthPct)})` : ""}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 font-medium">
+                      Daily follower net unavailable &gt;30d
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold mt-1.5">
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    7d: {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="text-indigo-600 dark:text-indigo-400">
+                    28d: {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
@@ -378,10 +425,14 @@ export default function InstagramAnalytics() {
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase">Measured</span>
               </div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Views &amp; Reach (28d)</p>
-              <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(monthMetrics.views)}</p>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                {selectedWeek ? `Views & Reach (${selectedWeek.label})` : "Views & Reach (28d)"}
+              </p>
+              <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(activeMetrics?.views)}</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                7d Views: {fmtInt(weekMetrics.views)} · 28d Reach: {fmtInt(monthMetrics.reach)}
+                {selectedWeek
+                  ? `Reach: ${fmtInt(activeMetrics?.reach)} · Engaged: ${fmtInt(activeMetrics?.accountsEngaged)}`
+                  : `7d Views: ${fmtInt(weekMetrics.views)} · 28d Reach: ${fmtInt(monthMetrics.reach)}`}
               </p>
             </div>
 
@@ -392,12 +443,15 @@ export default function InstagramAnalytics() {
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase">Measured</span>
               </div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Engagement Rate</p>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                {selectedWeek ? "Week Engagement Rate" : "Engagement Rate"}
+              </p>
               <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                 {summary.engagementRate != null ? `${summary.engagementRate.toFixed(2)}%` : "—"}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {fmtInt(summary.totalLikes)} likes · {fmtInt(summary.totalComments)} comments
+                {selectedWeek ? ` · ${summary.postCount} posts` : ""}
               </p>
             </div>
 
@@ -408,10 +462,12 @@ export default function InstagramAnalytics() {
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase">Measured</span>
               </div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">High-Intent Actions (28d)</p>
-              <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(monthMetrics.profileViews)}</p>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                {selectedWeek ? `High-Intent (${selectedWeek.label})` : "High-Intent Actions (28d)"}
+              </p>
+              <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(activeMetrics?.profileViews)}</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Saves: {fmtInt(monthMetrics.saves)} · Shares: {fmtInt(monthMetrics.shares)}
+                Saves: {fmtInt(activeMetrics?.saves)} · Shares: {fmtInt(activeMetrics?.shares)}
               </p>
             </div>
           </div>
@@ -425,32 +481,42 @@ export default function InstagramAnalytics() {
                     Follower Growth Trajectory
                   </h4>
                   <p className="text-xs text-slate-400 font-medium">
-                    Daily measured follower count ({followerWindow === "week" ? "7 days" : "28 days"})
+                    {selectedWeek
+                      ? `Daily measured follower count (${selectedWeek.label})`
+                      : `Daily measured follower count (${followerWindow === "week" ? "7 days" : "28 days"})`}
                   </p>
                 </div>
-                <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                  {[
-                    { id: "week", label: "Weekly (7D)" },
-                    { id: "month", label: "Monthly (28D)" },
-                  ].map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => setFollowerWindow(w.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                        followerWindow === w.id ? "bg-white dark:bg-slate-700 text-pink-600 shadow-sm" : "text-slate-500"
-                      }`}
-                    >
-                      {w.label}
-                    </button>
-                  ))}
-                </div>
+                {selectedWeek ? (
+                  <span className="px-2.5 py-1 rounded-xl bg-pink-50 dark:bg-pink-950/40 text-pink-600 dark:text-pink-300 text-[11px] font-bold">
+                    {selectedWeek.label}
+                  </span>
+                ) : (
+                  <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    {[
+                      { id: "week", label: "Weekly (7D)" },
+                      { id: "month", label: "Monthly (28D)" },
+                    ].map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => setFollowerWindow(w.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          followerWindow === w.id ? "bg-white dark:bg-slate-700 text-pink-600 shadow-sm" : "text-slate-500"
+                        }`}
+                      >
+                        {w.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="h-56 w-full min-w-0 relative">
                 {followerChartData.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-xs font-bold text-slate-400">
-                    Connect Meta Graph API to unlock daily follower trajectory.
+                  <div className="h-full flex items-center justify-center text-xs font-bold text-slate-400 text-center px-4">
+                    {selectedWeek && overview
+                      ? "Daily follower breakdown unavailable for weeks outside Meta's 30-day rolling series."
+                      : "Connect Meta Graph API to unlock daily follower trajectory."}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height={224}>
@@ -471,26 +537,50 @@ export default function InstagramAnalytics() {
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
-                <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase">{followerWindow === "week" ? "7d Start" : "28d Start"}</p>
-                  <p className="text-sm font-black text-slate-800 dark:text-slate-100 mt-0.5">
-                    {fmtInt(followerWindow === "week" ? fg?.weeklyStartFollowers : fg?.monthlyStartFollowers)}
-                  </p>
+              {selectedWeek ? (
+                <div className="grid grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">Week Start</p>
+                    <p className="text-sm font-black text-slate-800 dark:text-slate-100 mt-0.5">
+                      {fmtInt(selWeekOverview?.followerStart)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">Week Net Growth</p>
+                    <p className="text-sm font-black text-emerald-600 mt-0.5">
+                      {fmtSigned(selWeekOverview?.followerNetGrowth)}
+                      {selWeekOverview?.followerGrowthPct != null ? ` (${fmtPct(selWeekOverview.followerGrowthPct)})` : ""}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">Week End</p>
+                    <p className="text-sm font-black text-pink-600 mt-0.5">
+                      {fmtInt(selWeekOverview?.followerEnd)}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase">7d Growth</p>
-                  <p className="text-sm font-black text-emerald-600 mt-0.5">
-                    {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
-                  </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">{followerWindow === "week" ? "7d Start" : "28d Start"}</p>
+                    <p className="text-sm font-black text-slate-800 dark:text-slate-100 mt-0.5">
+                      {fmtInt(followerWindow === "week" ? fg?.weeklyStartFollowers : fg?.monthlyStartFollowers)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">7d Growth</p>
+                    <p className="text-sm font-black text-emerald-600 mt-0.5">
+                      {fmtSigned(fg?.weeklyGrowth)}{fg?.weeklyGrowthPct != null ? ` (${fmtPct(fg.weeklyGrowthPct)})` : ""}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase">28d Growth</p>
+                    <p className="text-sm font-black text-pink-600 mt-0.5">
+                      {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase">28d Growth</p>
-                  <p className="text-sm font-black text-pink-600 mt-0.5">
-                    {fmtSigned(fg?.monthlyGrowth)}{fg?.monthlyGrowthPct != null ? ` (${fmtPct(fg.monthlyGrowthPct)})` : ""}
-                  </p>
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">

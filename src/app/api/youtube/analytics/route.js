@@ -5,6 +5,7 @@ import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { fetchYouTubeChannelAnalytics } from "@/lib/youtube-analytics";
 import { fetchYouTubeAnalyticsV2 } from "@/lib/youtube/youtube-analytics-v2";
 import { getYouTubeTokenData } from "@/lib/youtube/youtube-auth";
+import { isValidDateRange } from "@/lib/week-filter";
 import {
   getCachedMetaResponse,
   setCachedMetaResponse,
@@ -45,7 +46,12 @@ export async function GET(req) {
   }
 
   const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
-  const cacheKey = `yt_v2_${targetChannel.toLowerCase()}`;
+  const rawStart = searchParams.get("startDate");
+  const rawEnd = searchParams.get("endDate");
+  const hasCustomRange = isValidDateRange(rawStart, rawEnd);
+  const cacheKey = hasCustomRange
+    ? `yt_v2_${targetChannel.toLowerCase()}_${rawStart}_${rawEnd}`
+    : `yt_v2_${targetChannel.toLowerCase()}`;
 
   try {
     if (!forceRefresh) {
@@ -65,7 +71,10 @@ export async function GET(req) {
     const [analytics, v2] = await Promise.all([
       fetchYouTubeChannelAnalytics(targetChannel),
       oauthToken?.refreshToken
-        ? fetchYouTubeAnalyticsV2(accountId).catch((err) => ({
+        ? fetchYouTubeAnalyticsV2(
+            accountId,
+            hasCustomRange ? { startDate: rawStart, endDate: rawEnd } : {}
+          ).catch((err) => ({
             connected: true,
             channelId: oauthToken.channelId,
             channelTitle: oauthToken.channelTitle,

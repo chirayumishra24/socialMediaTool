@@ -14,6 +14,7 @@ import { graphRequest, getInstagramSyncConfig } from "./instagram";
 import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
 import { getFacebookPageCredentials } from "./meta-auth";
 import { summarizeFollowerSeries } from "../post-metrics";
+import { formatWeekLabel, isValidDateRange, parseUtcDate } from "../week-filter";
 
 // ─── Concurrency ───────────────────────────────────────────────
 
@@ -202,8 +203,10 @@ async function fetchTotalValueMetric(igId, metric, since, until, accountId) {
  * Lightweight dashboard overview: current follower count, 7d/28d follower
  * growth + daily trajectory, 7d/28d views/reach/engagement/profile visits,
  * 28d saves/shares/website clicks, and audience demographic highlights.
+ * When `startDate` & `endDate` (YYYY-MM-DD) are provided, also fetches measured
+ * metrics strictly for that selected calendar week window.
  */
-export async function fetchDashboardOverview(accountId) {
+export async function fetchDashboardOverview(accountId, { startDate, endDate } = {}) {
   const config = await getInstagramSyncConfig(accountId);
   if (!config.ready) {
     throw new Error(`Missing Meta configuration: ${config.missing.join(", ")}`);
@@ -213,6 +216,123 @@ export async function fetchDashboardOverview(accountId) {
   const until = Math.floor(Date.now() / 1000);
   const since7 = until - 7 * 86400;
   const since28 = until - 28 * 86400;
+
+  const hasSelectedWeek = isValidDateRange(startDate, endDate);
+  const selStartSec = hasSelectedWeek ? Math.floor(parseUtcDate(startDate).getTime() / 1000) : null;
+  const selEndSecRaw = hasSelectedWeek ? Math.floor(parseUtcDate(endDate).getTime() / 1000) + 86400 : null;
+  const selUntilSec = hasSelectedWeek ? Math.min(selEndSecRaw, until) : null;
+  const canQuerySelectedWeek = Boolean(hasSelectedWeek && selUntilSec > selStartSec);
+
+  const followerSince = hasSelectedWeek
+    ? Math.max(until - 30 * 86400, Math.min(since28, selStartSec))
+    : since28;
+
+  const topEntries = (map, limit = 4) =>
+    Object.entries(map || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([name, count]) => ({ name, count }));
+
+  if (hasSelectedWeek) {
+    const [
+      profile,
+      followerSeriesRes,
+      demographics,
+      selViews,
+      selReach,
+      selEngaged,
+      selInteractions,
+      selProfileViews,
+      selSaves,
+      selShares,
+      selWebsiteClicks,
+    ] = await Promise.all([
+      graphRequest(`/${igId}`, { fields: "username,followers_count,follows_count,media_count" }, accountId),
+      graphRequest(`/${igId}/insights`, { metric: "follower_count", period: "day", since: followerSince, until }, accountId).catch(() => null),
+      fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "views", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "reach", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "accounts_engaged", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "total_interactions", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "profile_views", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "saves", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "shares", selStartSec, selUntilSec, accountId) : null,
+      canQuerySelectedWeek ? fetchTotalValueMetric(igId, "website_clicks", selStartSec, selUntilSec, accountId) : null,
+    ]);
+
+    const rawFollowerValues = (followerSeriesRes?.data?.[0]?.values || []).map((v) => ({
+      value: v.value ?? 0,
+      endTime: v.end_time || null,
+    }));
+    const currentFollowers = typeof profile?.followers_count === "number" ? profile.followers_count : null;
+    const followerGrowth = summarizeFollowerSeries(currentFollowers, rawFollowerValues);
+    const weekFollowerSeries = (followerGrowth?.daily || []).filter(
+      (pt) => pt.date && pt.date >= startDate && pt.date <= endDate
+    );
+    const hasFollowerPoints = weekFollowerSeries.length > 0;
+    const weekFollowerNet = hasFollowerPoints
+      ? weekFollowerSeries.reduce((acc, pt) => acc + (pt.netChange || 0), 0)
+      : null;
+    const weekStartFollowers = hasFollowerPoints
+      ? (weekFollowerSeries[0].followers ?? 0) - (weekFollowerSeries[0].netChange || 0)
+      : null;
+    const weekEndFollowers = hasFollowerPoints
+      ? weekFollowerSeries[weekFollowerSeries.length - 1].followers
+      : null;
+    const weekFollowerPct =
+      hasFollowerPoints && weekStartFollowers > 0
+        ? Math.round((weekFollowerNet / weekStartFollowers) * 10000) / 100
+        : null;
+
+    return {
+      connected: true,
+      username: profile?.username || "",
+      followers: currentFollowers,
+      following: typeof profile?.follows_count === "number" ? profile.follows_count : null,
+      mediaCount: typeof profile?.media_count === "number" ? profile.media_count : null,
+      followerGrowth,
+      selectedWeek: {
+        startDate,
+        endDate,
+        label: formatWeekLabel(startDate, endDate),
+        views: selViews,
+        reach: selReach,
+        accountsEngaged: selEngaged,
+        totalInteractions: selInteractions,
+        profileViews: selProfileViews,
+        saves: selSaves,
+        shares: selShares,
+        websiteClicks: selWebsiteClicks,
+        followerNetGrowth: weekFollowerNet,
+        followerGrowthPct: weekFollowerPct,
+        followerStart: weekStartFollowers,
+        followerEnd: weekEndFollowers,
+        dailyFollowers: weekFollowerSeries,
+        followerWindowAvailable: hasFollowerPoints,
+      },
+      windows: {
+        week: {
+          views: selViews,
+          reach: selReach,
+          accountsEngaged: selEngaged,
+          totalInteractions: selInteractions,
+          profileViews: selProfileViews,
+          saves: selSaves,
+          shares: selShares,
+          websiteClicks: selWebsiteClicks,
+        },
+        month: null,
+      },
+      demographics: demographics?.available
+        ? {
+            topCities: topEntries(demographics.city, 4),
+            topCountries: topEntries(demographics.country, 4),
+            topAgeGender: topEntries(demographics.genderAge, 4),
+          }
+        : null,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
 
   const [
     profile,
@@ -257,12 +377,6 @@ export async function fetchDashboardOverview(accountId) {
   const currentFollowers = typeof profile?.followers_count === "number" ? profile.followers_count : null;
   const followerGrowth = summarizeFollowerSeries(currentFollowers, rawFollowerValues);
 
-  const topEntries = (map, limit = 4) =>
-    Object.entries(map || {})
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
-      .map(([name, count]) => ({ name, count }));
-
   return {
     connected: true,
     username: profile?.username || "",
@@ -270,6 +384,7 @@ export async function fetchDashboardOverview(accountId) {
     following: typeof profile?.follows_count === "number" ? profile.follows_count : null,
     mediaCount: typeof profile?.media_count === "number" ? profile.media_count : null,
     followerGrowth,
+    selectedWeek: null,
     windows: {
       week: {
         views: views7,

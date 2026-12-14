@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { requireSession } from "@/lib/auth/session";
 import { fetchDashboardOverview } from "@/lib/meta/deep-insights";
+import { isValidDateRange } from "@/lib/week-filter";
 import {
   getCachedMetaResponse,
   setCachedMetaResponse,
@@ -20,9 +21,13 @@ export const maxDuration = 30;
  */
 export async function GET(request) {
   let resolvedAccountId = null;
+  let cacheKey = "overview";
   try {
     const { searchParams } = new URL(request.url);
     const forceRefresh = searchParams.get("refresh") === "true" || searchParams.get("refresh") === "1";
+    const rawStart = searchParams.get("startDate");
+    const rawEnd = searchParams.get("endDate");
+    const hasCustomRange = isValidDateRange(rawStart, rawEnd);
     const accountId = await resolveServerAccountId(searchParams.get("accountId"));
     if (!accountId) {
       return NextResponse.json({ ok: false, error: "A valid accountId is required" }, { status: 400 });
@@ -31,7 +36,7 @@ export async function GET(request) {
     if (auth.response) return auth.response;
     resolvedAccountId = accountId;
 
-    const cacheKey = "overview";
+    cacheKey = hasCustomRange ? `overview_${rawStart}_${rawEnd}` : "overview";
     if (!forceRefresh) {
       const cached = await getCachedMetaResponse(accountId, cacheKey, { ttlMs: DEEP_CACHE_TTL_MS });
       if (cached?.data) {
@@ -45,7 +50,10 @@ export async function GET(request) {
       }
     }
 
-    const overview = await fetchDashboardOverview(accountId);
+    const overview = await fetchDashboardOverview(
+      accountId,
+      hasCustomRange ? { startDate: rawStart, endDate: rawEnd } : {}
+    );
     await setCachedMetaResponse(accountId, cacheKey, overview);
 
     return NextResponse.json({
@@ -71,7 +79,7 @@ export async function GET(request) {
     }
 
     if (resolvedAccountId) {
-      const stale = await getCachedMetaResponse(resolvedAccountId, "overview", { allowStale: true }).catch(() => null);
+      const stale = await getCachedMetaResponse(resolvedAccountId, cacheKey, { allowStale: true }).catch(() => null);
       if (stale?.data) {
         console.warn(`[Overview Insights API] Serving stale cache for ${resolvedAccountId}: ${message}`);
         return NextResponse.json({

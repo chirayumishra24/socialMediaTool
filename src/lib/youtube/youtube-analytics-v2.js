@@ -11,6 +11,7 @@
  */
 
 import { getValidYouTubeAccessToken } from "./youtube-auth.js";
+import { countDaysInclusive, isValidDateRange } from "../week-filter.js";
 
 const YT_ANALYTICS_API = "https://youtubeanalytics.googleapis.com/v2/reports";
 const YT_VIDEOS_API = "https://www.googleapis.com/youtube/v3/videos";
@@ -151,7 +152,10 @@ async function queryV2Report(accessToken, params) {
   return json;
 }
 
-export async function fetchYouTubeAnalyticsV2(accountId, { days = 28 } = {}) {
+export async function fetchYouTubeAnalyticsV2(
+  accountId,
+  { days = 28, startDate: customStart, endDate: customEnd } = {}
+) {
   const auth = await getValidYouTubeAccessToken(accountId).catch((err) => ({
     error: err.message,
   }));
@@ -164,8 +168,28 @@ export async function fetchYouTubeAnalyticsV2(accountId, { days = 28 } = {}) {
   }
 
   const { accessToken, tokenData } = auth;
-  const startDate = isoDateDaysAgo(days);
-  const endDate = isoDateDaysAgo(1); // v2 daily analytics usually finalize through yesterday
+  const hasCustomRange = isValidDateRange(customStart, customEnd);
+  const todayIso = isoDateDaysAgo(0);
+  const startDate = hasCustomRange ? customStart : isoDateDaysAgo(days);
+  const requestedEnd = hasCustomRange ? customEnd : isoDateDaysAgo(1);
+  const endDate = hasCustomRange && requestedEnd > todayIso ? todayIso : requestedEnd;
+  const effectiveDays = hasCustomRange ? countDaysInclusive(customStart, customEnd) : days;
+
+  if (hasCustomRange && startDate > todayIso) {
+    return {
+      connected: true,
+      channelId: tokenData.channelId,
+      channelTitle: tokenData.channelTitle,
+      channelHandle: tokenData.channelHandle,
+      connectedAt: tokenData.connectedAt,
+      window: { startDate: customStart, endDate: customEnd, days: effectiveDays, selectedWeek: true },
+      overview: summarizeV2DailyReport({ columnHeaders: [], rows: [] }),
+      trafficSources: [],
+      countries: [],
+      demographics: [],
+      topVideosByWatchTime: [],
+    };
+  }
 
   const [dailyRes, trafficRes, countriesRes, demoRes, videosRes] = await Promise.allSettled([
     queryV2Report(accessToken, {
@@ -294,7 +318,12 @@ export async function fetchYouTubeAnalyticsV2(accountId, { days = 28 } = {}) {
     channelTitle: tokenData.channelTitle,
     channelHandle: tokenData.channelHandle,
     connectedAt: tokenData.connectedAt,
-    window: { startDate, endDate, days },
+    window: {
+      startDate: hasCustomRange ? customStart : startDate,
+      endDate: hasCustomRange ? customEnd : endDate,
+      days: effectiveDays,
+      selectedWeek: hasCustomRange,
+    },
     overview,
     trafficSources,
     countries,

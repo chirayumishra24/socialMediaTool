@@ -61,6 +61,8 @@ import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
 import { buildYouTubeSheets } from "@/lib/export/analytics-workbook";
+import { filterItemsByWeek } from "@/lib/week-filter";
+import WeekCalendarFilter from "@/components/WeekCalendarFilter";
 
 const fmtInt = (n) => (n == null ? "—" : Math.round(n).toLocaleString());
 
@@ -84,20 +86,27 @@ export default function YouTubeAnalytics() {
   const [videoSortBy, setVideoSortBy] = useState("views"); // "views" | "engagement" | "likes" | "date"
   const [videoViewMode, setVideoViewMode] = useState("table"); // "table" | "cards"
   const [v2ChartMetric, setV2ChartMetric] = useState("views"); // "views" | "minutesWatched" | "netSubscribers"
+  const [selectedWeek, setSelectedWeek] = useState(null);
 
   useEffect(() => {
     setChannelInput("");
     setSubmittedChannel("");
   }, [activeAccount.id]);
 
+  const weekKey = selectedWeek ? `:${selectedWeek.startDate}:${selectedWeek.endDate}` : "";
+
   const ytQuery = useCachedMeta({
     accountId: activeAccount.id,
-    cacheKey: `yt_v2:${submittedChannel || defaultChannel || "oauth"}`,
+    cacheKey: `yt_v2:${submittedChannel || defaultChannel || "oauth"}${weekKey}`,
     ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
     enabled: accountsReady,
     fetcher: async (force, signal) => {
       const params = new URLSearchParams({ accountId: activeAccount.id });
       if (submittedChannel) params.set("channel", submittedChannel);
+      if (selectedWeek?.startDate && selectedWeek?.endDate) {
+        params.set("startDate", selectedWeek.startDate);
+        params.set("endDate", selectedWeek.endDate);
+      }
       if (force) params.set("refresh", "true");
       const res = await fetch(`/api/youtube/analytics?${params.toString()}`, { signal });
       const json = await res.json().catch(() => ({}));
@@ -178,9 +187,42 @@ export default function YouTubeAnalytics() {
 
   const data = ytQuery.data;
   const channel = data?.channel;
-  const recent = data?.recentSummary;
-  const recentVideos = data?.recentVideos || [];
-  const topVideos = data?.topVideos || [];
+  const allRecentVideos = useMemo(() => data?.recentVideos || [], [data?.recentVideos]);
+  const recentVideos = useMemo(
+    () =>
+      selectedWeek
+        ? filterItemsByWeek(allRecentVideos, selectedWeek.startDate, selectedWeek.endDate, (v) => v?.publishedAt)
+        : allRecentVideos,
+    [allRecentVideos, selectedWeek]
+  );
+  const recent = useMemo(() => {
+    if (!selectedWeek) return data?.recentSummary;
+    const count = recentVideos.length;
+    const recentViews = recentVideos.reduce((s, v) => s + (v.views || 0), 0);
+    const recentLikes = recentVideos.reduce((s, v) => s + (v.likes || 0), 0);
+    const recentComments = recentVideos.reduce((s, v) => s + (v.comments || 0), 0);
+    const shorts = recentVideos.filter((v) => v.isShort);
+    const longs = recentVideos.filter((v) => !v.isShort);
+    const avgOf = (arr) =>
+      arr.length ? Math.round(arr.reduce((s, v) => s + (v.views || 0), 0) / arr.length) : 0;
+    return {
+      videosAnalyzed: count,
+      recentViews,
+      recentLikes,
+      recentComments,
+      avgViewsPerVideo: count ? Math.round(recentViews / count) : 0,
+      engagementRate:
+        recentViews > 0 ? Math.round(((recentLikes + recentComments) / recentViews) * 10000) / 100 : null,
+      shortsCount: shorts.length,
+      longCount: longs.length,
+      shortsAvgViews: avgOf(shorts),
+      longAvgViews: avgOf(longs),
+    };
+  }, [selectedWeek, data?.recentSummary, recentVideos]);
+  const topVideos = useMemo(() => {
+    if (!selectedWeek) return data?.topVideos || [];
+    return [...recentVideos].sort((a, b) => (b.views || 0) - (a.views || 0));
+  }, [selectedWeek, data?.topVideos, recentVideos]);
   const v2 = data?.v2;
   const v2Connected = Boolean(v2?.connected);
   const v2Overview = v2?.overview;
@@ -314,6 +356,14 @@ export default function YouTubeAnalytics() {
         </form>
       </div>
 
+      {hasAnyTarget && (
+        <WeekCalendarFilter
+          selectedWeek={selectedWeek}
+          onChange={setSelectedWeek}
+          accent="red"
+        />
+      )}
+
       {oauthBanner && (
         <div
           className={`rounded-2xl p-4 flex items-center justify-between gap-3 border text-xs font-bold ${oauthBanner.type === "success"
@@ -431,6 +481,15 @@ export default function YouTubeAnalytics() {
                   return ` (${val > 0 ? "+" : ""}${val.toFixed(2)}%)`;
                 };
                 const signed = (n) => (n == null ? "—" : `${n > 0 ? "+" : ""}${fmtInt(n)}`);
+                if (selectedWeek) {
+                  return (
+                    <p className="text-[11px] font-bold text-slate-500 mt-1.5">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        Week Net: {signed(sub28)}{pct(sub28)}
+                      </span>
+                    </p>
+                  );
+                }
                 return (
                   <p className="text-[11px] font-bold text-slate-500 mt-1.5">
                     <span className="text-emerald-600 dark:text-emerald-400">7d: {signed(sub7)}{pct(sub7)}</span>
@@ -451,7 +510,9 @@ export default function YouTubeAnalytics() {
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Channel Views</p>
               <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{fmtInt(channel.totalViews)}</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Last {recent?.videosAnalyzed || 0} uploads: {fmtInt(recent?.recentViews)} views
+                {selectedWeek
+                  ? `${recent?.videosAnalyzed || 0} uploads in week: ${fmtInt(recent?.recentViews)} views`
+                  : `Last ${recent?.videosAnalyzed || 0} uploads: ${fmtInt(recent?.recentViews)} views`}
               </p>
             </div>
 
@@ -580,7 +641,9 @@ export default function YouTubeAnalytics() {
                   Recent Uploads Performance ({filteredSortedVideos.length})
                 </h4>
                 <p className="text-xs text-slate-400 font-medium">
-                  Measured video-by-video stats from last {recent?.videosAnalyzed || 0} uploads
+                  {selectedWeek
+                    ? `Measured video-by-video stats published during ${selectedWeek.label}`
+                    : `Measured video-by-video stats from last ${recent?.videosAnalyzed || 0} uploads`}
                 </p>
               </div>
 
@@ -783,7 +846,7 @@ export default function YouTubeAnalytics() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-                    Studio Deep Analytics (Last {v2.window?.days || 28} Days)
+                    Studio Deep Analytics ({selectedWeek ? selectedWeek.label : `Last ${v2.window?.days || 28} Days`})
                   </h4>
                   <p className="text-xs text-slate-500 font-semibold">
                     Authenticated via YouTube Analytics API v2 ({v2.channelTitle}) · {v2.window?.startDate} → {v2.window?.endDate}
@@ -797,12 +860,16 @@ export default function YouTubeAnalytics() {
               {/* 4 v2 Studio KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Watch Time</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    {selectedWeek ? "Week Watch Time" : "28d Watch Time"}
+                  </p>
                   <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                     {v2Overview.totals.hoursWatched.toLocaleString()} hrs
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Last 7d: {v2Overview.weekly.hoursWatched.toLocaleString()} hrs ({fmtInt(v2Overview.totals.minutesWatched)} min)
+                    {selectedWeek
+                      ? `${fmtInt(v2Overview.totals.minutesWatched)} total minutes watched`
+                      : `Last 7d: ${v2Overview.weekly.hoursWatched.toLocaleString()} hrs (${fmtInt(v2Overview.totals.minutesWatched)} min)`}
                   </p>
                 </div>
 
@@ -817,7 +884,9 @@ export default function YouTubeAnalytics() {
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Subscriber Funnel</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    {selectedWeek ? "Week Subscriber Funnel" : "28d Subscriber Funnel"}
+                  </p>
                   <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                     {v2Overview.totals.netSubscribers >= 0 ? "+" : ""}{fmtInt(v2Overview.totals.netSubscribers)} net
                   </p>
@@ -827,13 +896,15 @@ export default function YouTubeAnalytics() {
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-3xl shadow-sm">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">28d Views &amp; Shares</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    {selectedWeek ? "Week Views & Shares" : "28d Views & Shares"}
+                  </p>
                   <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                     {fmtInt(v2Overview.totals.views)}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
                     <Share2 className="w-3 h-3" /> {fmtInt(v2Overview.totals.shares)} shares
-                    {v2Overview.weekly.viewsDeltaPct != null && (
+                    {!selectedWeek && v2Overview.weekly.viewsDeltaPct != null && (
                       <span className={v2Overview.weekly.viewsDeltaPct >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
                         · 7d {v2Overview.weekly.viewsDeltaPct >= 0 ? "+" : ""}{v2Overview.weekly.viewsDeltaPct}%
                       </span>
@@ -847,7 +918,7 @@ export default function YouTubeAnalytics() {
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <h5 className="text-sm font-black text-slate-900 dark:text-white">
-                      Daily Studio Trajectory (Last {v2.window?.days || 28} Days)
+                      Daily Studio Trajectory ({selectedWeek ? selectedWeek.label : `Last ${v2.window?.days || 28} Days`})
                     </h5>
                     <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit">
                       {[
