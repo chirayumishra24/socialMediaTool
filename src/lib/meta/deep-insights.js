@@ -191,7 +191,7 @@ export async function fetchAccountInsights(period = "days_28", accountId) {
  * shows "—"), but the reason is recorded in `errors[metric]` so the UI can say
  * why instead of leaving the card blank.
  */
-async function fetchTotalValueMetric(igId, metric, since, until, accountId, errors) {
+export async function fetchTotalValueMetric(igId, metric, since, until, accountId, errors) {
   try {
     const payload = await graphRequest(
       `/${igId}/insights`,

@@ -60,6 +60,7 @@ import { useAccount } from "@/lib/AccountContext";
 import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
+import HistoryPanel from "@/components/HistoryPanel";
 import { buildYouTubeSheets } from "@/lib/export/analytics-workbook";
 import { filterItemsByWeek } from "@/lib/week-filter";
 import WeekCalendarFilter from "@/components/WeekCalendarFilter";
@@ -1064,6 +1065,9 @@ export default function YouTubeAnalytics() {
                 </div>
               )}
             </div>
+          )}
+          {!submittedChannel && (
+            <HistoryPanel accountId={activeAccount.id} accountName={activeAccount.name} platform="youtube" />
           )}
         </>
       )}

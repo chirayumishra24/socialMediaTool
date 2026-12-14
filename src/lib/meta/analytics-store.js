@@ -6,8 +6,13 @@
  */
 
 import { assertAccountId } from "../accounts.js";
+import { historyDocId, isDateKey } from "./history-utils.js";
 
 const SNAPSHOTS_COLLECTION = "analytics_snapshots";
+// Daily history: Instagram shares analytics_snapshots (ids `daily_…`, which
+// getRecentSnapshots never scans); YouTube has its own collection.
+const HISTORY_COLLECTIONS = { instagram: SNAPSHOTS_COLLECTION, youtube: "youtube_snapshots" };
+const HISTORY_MAX_DAYS = 400;
 const POST_PERFORMANCE_COLLECTION = "post_performance_log";
 
 // How far back the document-id range scans. Snapshots are written at most once
@@ -88,6 +93,73 @@ export function toFirestoreSafe(value) {
     out[key] = toFirestoreSafe(val);
   }
   return out;
+}
+
+// ─── Daily history ─────────────────────────────────────────────
+
+let memoryHistory = {};
+
+function historyCollection(platform) {
+  const name = HISTORY_COLLECTIONS[platform];
+  if (!name) throw new Error(`Unknown history platform "${platform}"`);
+  return name;
+}
+
+/**
+ * Save one day's history record. Merges, so a backfill that omits a field
+ * (e.g. follower totals, which only exist "as of now") never erases it.
+ * @param {"instagram"|"youtube"} platform
+ * @param {object} record { accountId, date: YYYY-MM-DD, ... }
+ */
+export async function saveDailyHistory(platform, record) {
+  const collection = historyCollection(platform);
+  assertAccountId(record?.accountId, "saveDailyHistory");
+  if (!isDateKey(record.date)) throw new Error("saveDailyHistory: record.date must be YYYY-MM-DD");
+  const id = historyDocId(record.accountId, record.date);
+  const doc = toFirestoreSafe({ ...record, id, platform });
+
+  const db = await getFirestore();
+  if (db) {
+    await db.collection(collection).doc(id).set(doc, { merge: true });
+    return doc;
+  }
+  const key = `${platform}:${id}`;
+  memoryHistory[key] = { ...(memoryHistory[key] || {}), ...doc };
+  return memoryHistory[key];
+}
+
+/**
+ * History records for the last `days` days, oldest first.
+ * Range-scans the document id (ascending only — see getRecentSnapshots) and
+ * filters on accountId, since one account id can prefix another's.
+ */
+export async function getDailyHistory(platform, accountId, days = 90) {
+  const collection = historyCollection(platform);
+  assertAccountId(accountId, "getDailyHistory");
+  const span = Math.min(Math.max(Number(days) || 90, 1), HISTORY_MAX_DAYS);
+  const since = new Date(Date.now() - span * 86400000).toISOString().slice(0, 10);
+  const prefix = historyDocId(accountId, "");
+
+  const db = await getFirestore();
+  let records = [];
+  if (db) {
+    const { FieldPath } = await import("firebase-admin/firestore");
+    const snap = await db
+      .collection(collection)
+      .orderBy(FieldPath.documentId())
+      .startAt(`${prefix}${since}`)
+      .endAt(`${prefix}\uf8ff`)
+      .get();
+    snap.forEach((doc) => records.push(doc.data()));
+  } else {
+    records = Object.entries(memoryHistory)
+      .filter(([key]) => key.startsWith(`${platform}:${prefix}`))
+      .map(([, rec]) => rec);
+  }
+
+  return records
+    .filter((r) => r.accountId === accountId && isDateKey(r.date) && r.date >= since)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // ─── Snapshot CRUD ─────────────────────────────────────────────

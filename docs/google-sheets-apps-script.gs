@@ -51,6 +51,9 @@ function onOpen() {
     .addItem("Sync Lata Ma'am Tab", "syncLataMaam")
     .addSeparator()
     .addItem("Enable Hourly Auto-Sync (All 4 Tabs)", "installHourlyTrigger")
+    .addSeparator()
+    .addItem("Save Daily History Snapshot Now", "runDailySnapshotInteractive")
+    .addItem("Enable Daily History Snapshot", "installDailySnapshotTrigger")
     .addToUi();
 }
 
@@ -264,4 +267,57 @@ function installHourlyTrigger() {
   });
   ScriptApp.newTrigger("syncAllBrandsScheduled").timeBased().everyHours(1).create();
   SpreadsheetApp.getUi().alert("Hourly auto-sync enabled for all 4 school tabs (SkilliZee, CCIS, CCWS, Lata Ma'am).");
+}
+
+// ─── Daily history snapshot ──────────────────────────────────────
+// Saves yesterday's measured Instagram metrics and YouTube channel totals for
+// every account, so the tool can chart history beyond what Meta keeps.
+
+function runDailySnapshot_(options) {
+  const opts = options || {};
+  const params = ["accountId=" + encodeURIComponent(opts.accountId || "all")];
+  if (opts.date) params.push("date=" + encodeURIComponent(opts.date));
+  const url = CONFIG.API_BASE_URL + "/api/cron/daily-snapshot?" + params.join("&");
+  const response = UrlFetchApp.fetch(url, {
+    method: "post",
+    headers: {
+      Authorization: "Bearer " + getApiSecret_(),
+      Accept: "application/json",
+    },
+    muteHttpExceptions: true,
+  });
+  const status = response.getResponseCode();
+  const payload = JSON.parse(response.getContentText() || "{}");
+  if (status < 200 || status >= 300 || !payload.ok) {
+    throw new Error("Daily snapshot failed (" + status + "): " + (payload.error || response.getContentText()));
+  }
+  return payload;
+}
+
+function describeSnapshotResult_(payload) {
+  return (payload.results || [])
+    .map(function (r) {
+      const ig = r.instagram && r.instagram.saved ? "IG saved" : "IG: " + ((r.instagram && r.instagram.reason) || "not saved");
+      const yt = r.youtube && r.youtube.saved ? "YT saved" : "YT: " + ((r.youtube && r.youtube.reason) || "not saved");
+      return (r.accountName || r.accountId) + " — " + ig + "; " + yt;
+    })
+    .join("\n");
+}
+
+function dailySnapshotScheduled() {
+  runDailySnapshot_({});
+}
+
+function runDailySnapshotInteractive() {
+  const payload = runDailySnapshot_({});
+  SpreadsheetApp.getUi().alert("Daily history snapshot for " + payload.date + ":\n\n" + describeSnapshotResult_(payload));
+}
+
+function installDailySnapshotTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "dailySnapshotScheduled") ScriptApp.deleteTrigger(t);
+  });
+  // 06:00–07:00 in the script's time zone: yesterday (UTC) is complete by then.
+  ScriptApp.newTrigger("dailySnapshotScheduled").timeBased().everyDays(1).atHour(6).create();
+  SpreadsheetApp.getUi().alert("Daily history snapshot enabled (runs every morning between 6 and 7).");
 }

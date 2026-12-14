@@ -81,8 +81,17 @@ by the next request. Persist through Firestore, with an in-memory fallback:
 follow the same shape — copy it, don't invent a new one.
 
 Collections: `skilizee_users`, `meta_tokens`, `meta_response_cache`, `scheduled_posts`,
-`analytics_snapshots`, `post_performance_log`, `content_calendars`,
+`analytics_snapshots`, `youtube_snapshots`, `post_performance_log`, `content_calendars`,
 `workflow_items`, `login_attempts`.
+
+**Daily history.** `POST /api/cron/daily-snapshot` (Bearer `CRON_SECRET`,
+called each morning by the Sheet's Apps Script) saves yesterday's measured
+Instagram account metrics to `analytics_snapshots/daily_<accountId>_<date>` and
+YouTube channel totals to `youtube_snapshots/daily_<accountId>_<date>`. The
+`daily_` prefix keeps them out of `getRecentSnapshots` (`snap_` ids only).
+Running totals (followers, subscribers) are captured only for yesterday, never
+backfilled. Read them through `GET /api/analytics/history`; helpers in
+`history-utils.js` never bridge a missing day into a daily change.
 Firestore rejects `undefined` — strip it (`JSON.parse(JSON.stringify(x))`)
 before writing.
 
