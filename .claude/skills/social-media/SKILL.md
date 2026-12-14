@@ -92,6 +92,13 @@ YouTube channel totals to `youtube_snapshots/daily_<accountId>_<date>`. The
 Running totals (followers, subscribers) are captured only for yesterday, never
 backfilled. Read them through `GET /api/analytics/history`; helpers in
 `history-utils.js` never bridge a missing day into a daily change.
+
+**Alerts and weekly report.** `GET /api/cron/digest` (Bearer `CRON_SECRET`,
+read-only) returns alerts (token expired/expiring, missing or refused daily
+snapshot, 7-day follower drop ≥ max(10, 1%), posts ≥2× or ≤0.5× the earlier
+median) and a weekly summary per account built from stored history. The Sheet's
+Apps Script emails them with MailApp to `SMT_REPORT_RECIPIENTS`; the app itself
+sends no email. Rules live in `digest-rules.js`.
 Firestore rejects `undefined` — strip it (`JSON.parse(JSON.stringify(x))`)
 before writing.
 

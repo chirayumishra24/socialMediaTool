@@ -18,6 +18,9 @@ const CONFIG = {
   API_BASE_URL: "https://social-media-tool--skillizee-products.asia-southeast1.hosted.app",
   // Store SMT_CRON_SECRET in Project Settings -> Script Properties (recommended)
   SECRET_PROPERTY_KEY: "SMT_CRON_SECRET",
+  // Comma-separated email addresses for alerts and the weekly report, stored in
+  // Project Settings -> Script Properties as SMT_REPORT_RECIPIENTS.
+  RECIPIENTS_PROPERTY_KEY: "SMT_REPORT_RECIPIENTS",
   FALLBACK_SECRET: "", // Optional fallback if not using Script Properties
   PODCAST_KEYWORD: "podcast", // Use "all" to count all weekly posts instead of podcast filter
   SCHOOL_TABS: {
@@ -54,6 +57,10 @@ function onOpen() {
     .addSeparator()
     .addItem("Save Daily History Snapshot Now", "runDailySnapshotInteractive")
     .addItem("Enable Daily History Snapshot", "installDailySnapshotTrigger")
+    .addSeparator()
+    .addItem("Send Alerts Email Now", "sendAlertsInteractive")
+    .addItem("Send Weekly Report Now", "sendWeeklyReportInteractive")
+    .addItem("Enable Daily Alerts + Monday Weekly Report", "installReportTriggers")
     .addToUi();
 }
 
@@ -320,4 +327,115 @@ function installDailySnapshotTrigger() {
   // 06:00–07:00 in the script's time zone: yesterday (UTC) is complete by then.
   ScriptApp.newTrigger("dailySnapshotScheduled").timeBased().everyDays(1).atHour(6).create();
   SpreadsheetApp.getUi().alert("Daily history snapshot enabled (runs every morning between 6 and 7).");
+}
+
+// ─── Alerts + weekly report emails ───────────────────────────────
+// Sent with MailApp from the Google account that owns this Sheet.
+
+function getRecipients_() {
+  const raw = PropertiesService.getScriptProperties().getProperty(CONFIG.RECIPIENTS_PROPERTY_KEY) || "";
+  const list = raw.split(",").map(function (e) { return e.trim(); }).filter(Boolean);
+  if (!list.length) {
+    throw new Error("Missing SMT_REPORT_RECIPIENTS. Open Project Settings -> Script Properties and add comma-separated email addresses.");
+  }
+  return list.join(",");
+}
+
+function fetchDigest_(withWorkbook) {
+  const url = CONFIG.API_BASE_URL + "/api/cron/digest" + (withWorkbook ? "?workbook=1" : "");
+  const response = UrlFetchApp.fetch(url, {
+    method: "get",
+    headers: { Authorization: "Bearer " + getApiSecret_(), Accept: "application/json" },
+    muteHttpExceptions: true,
+  });
+  const status = response.getResponseCode();
+  const payload = JSON.parse(response.getContentText() || "{}");
+  if (status < 200 || status >= 300 || !payload.ok) {
+    throw new Error("Digest failed (" + status + "): " + (payload.error || response.getContentText()));
+  }
+  return payload;
+}
+
+function escapeHtml_(text) {
+  return String(text == null ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function fmt_(n) {
+  return n === null || n === undefined ? "n/a" : Number(n).toLocaleString("en-IN");
+}
+
+function signed_(n) {
+  return n === null || n === undefined ? "n/a" : (n > 0 ? "+" : "") + Number(n).toLocaleString("en-IN");
+}
+
+function alertsHtml_(alerts) {
+  if (!alerts.length) return "<p>No alerts.</p>";
+  const colors = { high: "#b91c1c", medium: "#b45309", low: "#475569" };
+  return "<ul>" + alerts.map(function (a) {
+    return "<li><b style='color:" + (colors[a.severity] || "#000") + "'>" + escapeHtml_(a.accountName) + "</b>: " +
+      escapeHtml_(a.message) + (a.fix ? "<br><span style='color:#64748b'>" + escapeHtml_(a.fix) + "</span>" : "") + "</li>";
+  }).join("") + "</ul>";
+}
+
+/** Daily: email only when there is something to act on. */
+function sendDailyAlerts(options) {
+  const opts = options || {};
+  const digest = fetchDigest_(false);
+  const actionable = digest.alerts.filter(function (a) { return a.severity !== "low"; });
+  if (!actionable.length && !opts.always) return digest;
+  MailApp.sendEmail({
+    to: getRecipients_(),
+    subject: "SM Tool alerts: " + actionable.length + " need attention",
+    htmlBody: "<h3>Social Media Tool alerts</h3>" + alertsHtml_(digest.alerts) +
+      "<p style='color:#64748b'>Generated " + escapeHtml_(digest.generatedAt) + "</p>",
+  });
+  return digest;
+}
+
+/** Weekly: summary table plus the same data as an Excel attachment. */
+function sendWeeklyReport() {
+  const digest = fetchDigest_(true);
+  const rows = digest.summaries.map(function (s) {
+    return "<tr><td><b>" + escapeHtml_(s.accountName) + "</b></td><td>" + fmt_(s.followers) + " (" + signed_(s.followersChange7) + ")</td><td>" +
+      fmt_(s.views7) + "</td><td>" + fmt_(s.reach7) + "</td><td>" + fmt_(s.profileVisits7) + "</td><td>" + s.postsPublished7 + "</td><td>" +
+      fmt_(s.ytSubscribers) + " (" + signed_(s.ytSubscribersChange7) + ")</td><td>" + s.daysCovered + "/7</td></tr>";
+  }).join("");
+  const table = "<table border='1' cellpadding='6' style='border-collapse:collapse;font-size:13px'>" +
+    "<tr><th>Account</th><th>IG followers (7d change)</th><th>Views 7d</th><th>Reach 7d</th><th>Profile visits 7d</th><th>Posts 7d</th><th>YT subscribers (7d change)</th><th>Days of data</th></tr>" +
+    rows + "</table>";
+  const blob = Utilities.newBlob(Utilities.base64Decode(digest.workbookBase64),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "sm_weekly_report_" + digest.generatedAt.slice(0, 10) + ".xlsx");
+  MailApp.sendEmail({
+    to: getRecipients_(),
+    subject: "SM Tool weekly report — " + digest.generatedAt.slice(0, 10),
+    htmlBody: "<h3>Weekly social media report</h3>" + table +
+      "<p style='color:#64748b'>n/a = not measured (no saved history for those days or Meta refused the metric).</p>" +
+      "<h4>Alerts</h4>" + alertsHtml_(digest.alerts),
+    attachments: [blob],
+  });
+  return digest;
+}
+
+function sendAlertsInteractive() {
+  const digest = sendDailyAlerts({ always: true });
+  SpreadsheetApp.getUi().alert("Alerts email sent with " + digest.alerts.length + " alert(s).");
+}
+
+function sendWeeklyReportInteractive() {
+  sendWeeklyReport();
+  SpreadsheetApp.getUi().alert("Weekly report sent to " + getRecipients_() + ".");
+}
+
+function installReportTriggers() {
+  getRecipients_(); // fail early if no recipients are set
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    const fn = t.getHandlerFunction();
+    if (fn === "sendDailyAlerts" || fn === "sendWeeklyReport") ScriptApp.deleteTrigger(t);
+  });
+  // After the 6–7 am history snapshot, so alerts see yesterday's data.
+  ScriptApp.newTrigger("sendDailyAlerts").timeBased().everyDays(1).atHour(8).create();
+  ScriptApp.newTrigger("sendWeeklyReport").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).create();
+  SpreadsheetApp.getUi().alert("Daily alerts (8–9 am, only when something needs attention) and Monday weekly report (9–10 am) enabled.");
 }
