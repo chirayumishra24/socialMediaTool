@@ -47,6 +47,7 @@ import {
 } from "@/lib/post-metrics";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
 import HistoryPanel from "@/components/HistoryPanel";
+import FacebookPagePanel from "@/components/FacebookPagePanel";
 import { buildInstagramSheets } from "@/lib/export/analytics-workbook";
 import { firstMetricIssue } from "@/lib/meta/meta-errors";
 import MetricIssueNote from "./MetricIssueNote";
@@ -896,6 +897,9 @@ export default function InstagramAnalytics() {
               </div>
             )}
           </div>
+          {!isCustomHandle && (
+            <FacebookPagePanel accountId={activeAccount.id} accountName={activeAccount.name} />
+          )}
           {!isCustomHandle && (
             <HistoryPanel accountId={activeAccount.id} accountName={activeAccount.name} platform="instagram" />
           )}

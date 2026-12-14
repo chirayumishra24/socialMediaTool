@@ -7,6 +7,14 @@
 
 import { getValidAccessToken, getFacebookPageCredentials } from "./meta-auth";
 import { buildGraphUrl, checkRateLimit, trackApiCall, recordUsageHeaders } from "./meta-config";
+import { classifyMetaError } from "./meta-errors";
+import {
+  FB_ADDITIVE_METRICS,
+  FB_UNIQUE_METRIC,
+  summarizeDailyValues,
+  latestPeriodValue,
+  summarizeFacebookPosts,
+} from "./facebook-metrics";
 
 // ─── Helper: Facebook Graph Request ────────────────────────────
 
@@ -244,4 +252,75 @@ export async function getPostInsights(postId, accountId) {
     console.warn("[Facebook] Post insights error:", err.message);
     return { impressions: 0, reach: 0, engagedUsers: 0, clicks: 0, reactions: 0 };
   }
+}
+
+// ─── Page Overview (analytics screen) ───────────────────────────
+
+/**
+ * Facebook Page analytics for the dashboard: profile, 7/28-day page metrics
+ * and recent post engagement. Each metric is its own request so a metric
+ * Meta refuses (deprecated, permission) is reported in `metricErrors`
+ * instead of failing the whole overview. 9 Facebook calls; cache the result.
+ */
+export async function fetchFacebookPageOverview(accountId, now = new Date()) {
+  const { pageId } = await getFacebookPageCredentials(accountId);
+  const until = Math.floor(now.getTime() / 1000);
+  const since = until - 28 * 86400;
+  const metricErrors = {};
+  const record = (id) => (err) => {
+    const { kind, code, message, fix } = classifyMetaError(err);
+    metricErrors[id] = { kind, code, message, fix };
+    return null;
+  };
+
+  const tasks = [
+    () => fetchFacebookPageProfile(pageId, accountId),
+    () =>
+      fetchFacebookPagePosts(pageId, 25, accountId).catch((err) => {
+        record("posts")(err);
+        return [];
+      }),
+    ...FB_ADDITIVE_METRICS.map((m) => () =>
+      fbGraphRequest(`/${pageId}/insights`, { metric: m.id, period: "day", since, until }, true, accountId)
+        .then((payload) => summarizeDailyValues(payload?.data?.[0]?.values, now))
+        .catch(record(m.id))
+    ),
+    ...["week", "days_28"].map((period) => () =>
+      fbGraphRequest(`/${pageId}/insights`, { metric: FB_UNIQUE_METRIC.id, period }, true, accountId)
+        .then((payload) => latestPeriodValue(payload?.data?.[0]?.values))
+        .catch(record(FB_UNIQUE_METRIC.id))
+    ),
+  ];
+
+  // At most 6 requests in flight (see SKILL.md, rate limits).
+  const results = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      while (next < tasks.length) {
+        const i = next++;
+        results[i] = await tasks[i]();
+      }
+    })
+  );
+  const [profile, posts, ...metricResults] = results;
+
+  const metrics = {};
+  FB_ADDITIVE_METRICS.forEach((m, i) => {
+    metrics[m.id] = metricResults[i] || { daily: [], last7: null, last28: null };
+  });
+  const uniqueIdx = FB_ADDITIVE_METRICS.length;
+  metrics[FB_UNIQUE_METRIC.id] = {
+    last7: metricResults[uniqueIdx] ?? null,
+    last28: metricResults[uniqueIdx + 1] ?? null,
+  };
+
+  return {
+    profile,
+    metrics,
+    metricErrors,
+    posts: summarizeFacebookPosts(posts),
+    recentPosts: posts,
+    fetchedAt: now.toISOString(),
+  };
 }
