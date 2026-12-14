@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import {
   Users,
   Eye,
@@ -107,10 +107,14 @@ export default function InstagramAnalytics() {
   const [viewMode, setViewMode] = useState("table"); // "table" | "cards"
   const [selectedWeek, setSelectedWeek] = useState(null);
 
-  useEffect(() => {
+  // Clear a looked-up handle when the account changes. Adjusting state during
+  // render (not in an effect) avoids an extra render with the old handle.
+  const [handleAccountId, setHandleAccountId] = useState(activeAccount.id);
+  if (handleAccountId !== activeAccount.id) {
+    setHandleAccountId(activeAccount.id);
     setHandleInput("");
     setSubmittedHandle("");
-  }, [activeAccount.id]);
+  }
 
   const isCustomHandle = Boolean(
     submittedHandle && submittedHandle.replace(/^@/, "").trim().toLowerCase() !== defaultHandle.toLowerCase()
