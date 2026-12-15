@@ -49,7 +49,7 @@ test("monthly sheets list every post with a per-month average row and notes", ()
 
 test("platform normalizers keep views, likes and comments as measured", () => {
   const ig = instagramMonthlyItems([{ id: "1", timestamp: "2026-12-01T00:00:00Z", caption: "Line one\nline two", likes: 3, comments: 1, views: 90, contentType: "Carousel", url: "u" }]);
-  assert.deepEqual(ig[0], { id: "1", date: "2026-12-01T00:00:00Z", title: "Line one", format: "Carousel", views: 90, likes: 3, comments: 1, url: "u" });
+  assert.deepEqual(ig[0], { id: "1", date: "2026-12-01T00:00:00Z", title: "Line one", format: "Carousel", postType: "Carousel", thumbnail: "", views: 90, likes: 3, comments: 1, url: "u" });
   const yt = youtubeMonthlyItems([{ id: "v", publishedAt: "2026-12-01T00:00:00Z", title: "T", isShort: true, views: 5, likes: 1, comments: 0, url: "y" }]);
   assert.equal(yt[0].format, "Short");
   assert.equal(yt[0].comments, 0);

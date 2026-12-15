@@ -79,7 +79,9 @@ function sheetXml(rows) {
       const cells = (row || [])
         .map((value, c) => {
           const len = value === null || value === undefined ? 0 : String(value).split("\n")[0].length;
-          widths[c] = Math.max(widths[c] || 8, Math.min(len + 2, 60));
+          // A one-cell row is a title that may overflow into the next cells; it
+          // doesn't widen its column.
+          if (row.length > 1 || widths[c] === undefined) widths[c] = Math.max(widths[c] || 8, row.length > 1 ? Math.min(len + 2, 60) : 8);
           return cellXml(value, `${columnName(c)}${r + 1}`, r === 0);
         })
         .join("");

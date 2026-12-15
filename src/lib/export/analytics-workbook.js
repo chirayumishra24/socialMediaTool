@@ -17,7 +17,7 @@ import {
   bestPublishDay,
 } from "../post-metrics.js";
 import { attachVideoStats } from "../youtube/video-stats.js";
-import { buildMonthlyBreakdown, buildMonthlySheets, instagramMonthlyItems, youtubeMonthlyItems } from "../monthly-breakdown.js";
+import { buildMonthlyBreakdown, buildMonthlySheets, buildPlannerSheet, instagramMonthlyItems, youtubeMonthlyItems } from "../monthly-breakdown.js";
 import { STORIES_SHEET_HEADER, buildStoriesSheetRows, summarizeStories } from "../meta/stories-utils.js";
 
 const NA = "Not available";
@@ -216,6 +216,7 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
   );
 
   sheets.push(...buildMonthlySheets(buildMonthlyBreakdown(instagramMonthlyItems(allPosts || list))));
+  sheets.push(...buildPlannerSheet(instagramMonthlyItems(allPosts || list)));
 
   const demo = overview?.demographics || null;
   pushSheet(sheets, "Audience", ["Breakdown", "Value", "Followers"], [
@@ -332,6 +333,7 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
   );
 
   sheets.push(...buildMonthlySheets(buildMonthlyBreakdown(youtubeMonthlyItems(videos))));
+  sheets.push(...buildPlannerSheet(youtubeMonthlyItems(videos)));
 
   if (studio) {
     pushSheet(
