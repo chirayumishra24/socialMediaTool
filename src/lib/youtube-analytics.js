@@ -153,7 +153,7 @@ export async function fetchYouTubeChannelAnalytics(channelInput, apiKey = proces
       const plUrl = new URL(`${YT_API}/playlistItems`);
       plUrl.searchParams.set("part", "contentDetails");
       plUrl.searchParams.set("playlistId", uploadsPlaylistId);
-      plUrl.searchParams.set("maxResults", "25");
+      plUrl.searchParams.set("maxResults", "50");
       plUrl.searchParams.set("key", apiKey);
 
       const plData = await fetchJson(plUrl.toString());

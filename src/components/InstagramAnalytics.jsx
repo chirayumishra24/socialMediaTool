@@ -50,6 +50,8 @@ import { exportToXlsx } from "@/lib/export/excel-exporter";
 import HistoryPanel from "@/components/HistoryPanel";
 import FacebookPagePanel from "@/components/FacebookPagePanel";
 import StoriesPanel from "@/components/StoriesPanel";
+import MonthlyBreakdownPanel from "@/components/MonthlyBreakdownPanel";
+import { instagramMonthlyItems } from "@/lib/monthly-breakdown";
 import { buildInstagramSheets } from "@/lib/export/analytics-workbook";
 import { firstMetricIssue } from "@/lib/meta/meta-errors";
 import MetricIssueNote from "./MetricIssueNote";
@@ -319,6 +321,7 @@ export default function InstagramAnalytics() {
         posts,
         followers,
         stories: isCustomHandle ? null : storiesQuery.data?.stories || [],
+        allPosts,
       })
     );
   };
@@ -977,6 +980,7 @@ export default function InstagramAnalytics() {
               </div>
             )}
           </div>
+          <MonthlyBreakdownPanel items={instagramMonthlyItems(allPosts)} unit="posts" />
           {!isCustomHandle && (
             <StoriesPanel
               data={storiesQuery.data}

@@ -17,6 +17,7 @@ import {
   bestPublishDay,
 } from "../post-metrics.js";
 import { attachVideoStats } from "../youtube/video-stats.js";
+import { buildMonthlyBreakdown, buildMonthlySheets, instagramMonthlyItems, youtubeMonthlyItems } from "../monthly-breakdown.js";
 import { STORIES_SHEET_HEADER, buildStoriesSheetRows, summarizeStories } from "../meta/stories-utils.js";
 
 const NA = "Not available";
@@ -51,9 +52,10 @@ function pushSheet(sheets, name, header, rows) {
  * @param {object[]} input.posts            /api/meta/instagram/scrape posts
  * @param {number|null} input.followers
  * @param {object[]|null} [input.stories]   saved stories for the window (own account only); null = not applicable
+ * @param {object[]} [input.allPosts]       every loaded post, for the monthly sheets (defaults to `posts`)
  * @param {string} [input.exportedAt]       ISO timestamp
  */
-export function buildInstagramSheets({ accountName, handle, overview, posts = [], followers = null, stories = null, exportedAt = new Date().toISOString() }) {
+export function buildInstagramSheets({ accountName, handle, overview, posts = [], followers = null, stories = null, allPosts = null, exportedAt = new Date().toISOString() }) {
   const list = Array.isArray(posts) ? posts : [];
   const connected = Boolean(overview?.connected);
   const week = overview?.windows?.week || {};
@@ -213,6 +215,8 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
     (fg?.series || []).map((d) => [dateOnly(d.date), num(d.followers)])
   );
 
+  sheets.push(...buildMonthlySheets(buildMonthlyBreakdown(instagramMonthlyItems(allPosts || list))));
+
   const demo = overview?.demographics || null;
   pushSheet(sheets, "Audience", ["Breakdown", "Value", "Followers"], [
     ...(demo?.topCities || []).map((e) => ["City", e.name, num(e.count)]),
@@ -326,6 +330,8 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
       v.url || "",
     ])
   );
+
+  sheets.push(...buildMonthlySheets(buildMonthlyBreakdown(youtubeMonthlyItems(videos))));
 
   if (studio) {
     pushSheet(
