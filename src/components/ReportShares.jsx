@@ -133,7 +133,7 @@ export default function ReportShares() {
         <div>
           <h2 className="text-lg font-black text-[#0F2942] tracking-tight">Share the weekly target report</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Anyone with the link can see the branches and platforms you pick, without signing in. It always shows the latest complete week.
+            Anyone with the link can see the branches and platforms you pick, without signing in. It opens on the latest complete week, and they can look back over the last four.
           </p>
         </div>
         <Choices legend="Branches" options={data.brands.map((b) => ({ id: b.brandKey, label: b.label }))} selected={brandKeys} onChange={setBrandKeys} />

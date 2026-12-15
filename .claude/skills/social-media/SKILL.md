@@ -93,6 +93,25 @@ Running totals (followers, subscribers) are captured only for yesterday, never
 backfilled. Read them through `GET /api/analytics/history`; helpers in
 `history-utils.js` never bridge a missing day into a daily change.
 
+**Weekly target report.** `/report` shows the Google Sheet's "Target Dashboard"
+matrix (same columns, plus Unfollowers and Boosted post) for one Monday–Sunday
+week and the 28 days ending with it. `src/lib/target-report.js` holds the rules,
+`src/lib/meta/target-report-data.js` the fetching (about 12 Graph calls per
+account, cached).
+- Weekly Instagram numbers exclude boosted posts: Meta's `AD` share, minus the
+  boosted post's own organic numbers when daily snapshots cover the week. The
+  28-day numbers include boosts. What couldn't be removed is said in a note.
+- Boosts come from the ad account (needs `ads_read`, not in our OAuth scopes),
+  else from `boost_ads_list` seen live and in the daily snapshots.
+- Served to users by `GET /api/targets/report`, to the Sheet's Apps Script by
+  `GET /api/cron/target-report` (Bearer `CRON_SECRET`; it writes that one tab
+  only), and to visitors by `GET /api/shared-report/<token>`.
+- Shared links are **public**. Admins make them at `/admin/reports`
+  (`report_shares` in Firestore). `toSharedReport` lists every field a visitor
+  gets; add to it only what may leave the company.
+- Read the sheet through `/export?format=csv&gid=`, never `gviz`: gviz blanks
+  cells like "5k".
+
 **Alerts and weekly report.** `GET /api/cron/digest` (Bearer `CRON_SECRET`,
 read-only) returns alerts (token expired/expiring, missing or refused daily
 snapshot, 7-day follower drop ≥ max(10, 1%), posts ≥2× or ≤0.5× the earlier

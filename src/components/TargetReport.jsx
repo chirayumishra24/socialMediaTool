@@ -41,7 +41,7 @@ const LINE = "border border-slate-300";
 function Actual({ cell, removed = 0 }) {
   return (
     <>
-      {cell.display == null ? <span className="font-normal text-slate-600">Not available</span> : show(cell.display)}
+      {cell.display == null ? <span className="text-sm font-normal text-slate-600">Not available</span> : show(cell.display)}
       {removed > 0 && <span className="block text-xs font-normal text-slate-700">{show(removed)} boosted, left out</span>}
     </>
   );
