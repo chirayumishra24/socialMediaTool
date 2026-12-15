@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
-import { canAccessAccount } from "@/lib/auth/core";
+import { canSeeBranch } from "@/lib/report-access";
 import { resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
 
@@ -25,7 +25,7 @@ export async function GET(req) {
   try {
     const report = await loadTargetReport(windows, {
       force: searchParams.get("refresh") === "true",
-      include: (brandKey, account) => canAccessAccount(auth.session, account?.id || brandKey),
+      include: (brandKey, account) => canSeeBranch(auth.session, brandKey, account?.id),
     });
     return NextResponse.json({ ok: true, ...report });
   } catch (error) {

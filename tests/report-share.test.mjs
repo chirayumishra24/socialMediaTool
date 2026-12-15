@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isShareExpired, isShareToken, isShareableWeek, toSharedReport, validateShareInput } from "../src/lib/report-share-core.js";
 import { isPublicApiRequest } from "../src/lib/auth/core.js";
+import { canSeeBranch } from "../src/lib/report-access.js";
 
 const NOW = new Date("2026-12-15T06:00:00Z");
 const KNOWN = ["ccis", "skillizee", "lata-maam"];
@@ -50,6 +51,16 @@ test("only a GET for one shared link skips the session check", () => {
   assert.equal(open("/api/shared-report"), false);
   assert.equal(open("/api/admin/report-shares"), false);
   assert.equal(open("/api/targets/report"), false);
+});
+
+test("canSeeBranch hides a branch from a named login, even a Super Admin", () => {
+  const admin = (sub) => ({ sub, isAdmin: true, roles: ["superadmin"] });
+  assert.equal(canSeeBranch(admin("Aarna@cambridgecourtgroup.com"), "ccws"), false);
+  assert.equal(canSeeBranch(admin("aarna@cambridgecourtgroup.com"), "ccis"), true);
+  assert.equal(canSeeBranch(admin("other@example.test"), "ccws"), true);
+  // Everyone else follows the branches set for them in Admin.
+  const lead = { sub: "lead@example.test", roles: ["auditor"], allowedAccounts: ["ccws"] };
+  assert.deepEqual(["ccws", "ccis"].map((b) => canSeeBranch(lead, b)), [true, false]);
 });
 
 test("toSharedReport sends only the chosen branches and platforms, and no internals", () => {

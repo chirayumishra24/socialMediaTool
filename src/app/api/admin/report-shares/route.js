@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { getUserByEmail } from "@/lib/db";
 import { listReportBrands } from "@/lib/meta/target-report-data";
+import { canSeeBranch } from "@/lib/report-access";
 import { isShareToken, validateShareInput } from "@/lib/report-share-core";
 import { createShare, deleteShare, listShares } from "@/lib/report-share-store";
 
@@ -23,12 +24,15 @@ const failed = (error, message) => {
   return NextResponse.json({ ok: false, error: message }, { status: 500 });
 };
 
-/** GET: every link, and the branches a new one can include. */
+const visibleBrands = async (session) => (await listReportBrands()).filter((b) => canSeeBranch(session, b.brandKey));
+
+/** GET: the links, and the branches a new one can include. */
 export async function GET(req) {
   const auth = await requireAdmin(req);
   if (auth.response) return auth.response;
   try {
-    const [shares, brands] = await Promise.all([listShares(), listReportBrands()]);
+    const [all, brands] = await Promise.all([listShares(), visibleBrands(auth.session)]);
+    const shares = all.filter((s) => s.brandKeys.every((key) => canSeeBranch(auth.session, key)));
     return NextResponse.json({ ok: true, shares, brands });
   } catch (error) {
     return failed(error, "Failed to load share links");
@@ -41,7 +45,7 @@ export async function POST(req) {
   if (auth.response) return auth.response;
   try {
     const body = await req.json().catch(() => ({}));
-    const checked = validateShareInput(body, (await listReportBrands()).map((b) => b.brandKey));
+    const checked = validateShareInput(body, (await visibleBrands(auth.session)).map((b) => b.brandKey));
     if (checked.error) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
     return NextResponse.json({ ok: true, share: await createShare(checked.value, auth.session.sub) });
   } catch (error) {

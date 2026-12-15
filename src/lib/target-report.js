@@ -258,6 +258,7 @@ export function addMissingBranches(sheetRows) {
       Object.entries(DEFAULT_METRICS).flatMap(([platform, metrics]) =>
         metrics.map(([metricKey, metricLabel]) => ({
           ...b,
+          notInSheet: true,
           id: `${b.brandKey}__${platform}__${metricKey}`,
           sectionTitle: `${b.brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`,
           platform,
@@ -362,6 +363,7 @@ export function buildTargetReport({ sheetRows, brands }) {
         brandKey: row.brandKey,
         brandLabel: row.brandLabel,
         sheetBrand: row.sectionTitle,
+        notInSheet: Boolean(row.notInSheet),
         platform: row.platform,
         metricKey: row.metricKey,
         metricLabel: row.metricLabel,

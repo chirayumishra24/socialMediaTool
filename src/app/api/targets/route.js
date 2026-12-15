@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
-import { canAccessAccount } from "@/lib/auth/core";
+import { canSeeBranch } from "@/lib/report-access";
 import { listPublicAccounts } from "@/lib/meta/account-store";
 import {
   loadTargetSheetCached,
@@ -180,24 +180,13 @@ export async function GET(req) {
     const { rows: sheetRows, fetchedAt: sheetFetchedAt } = await loadTargetSheetCached(forceRefresh);
 
     const allAccounts = await listPublicAccounts();
-    const isAccountScoped =
-      !auth.session.isAdmin &&
-      !auth.session.roles?.includes("superadmin") &&
-      Array.isArray(auth.session.allowedAccounts) &&
-      auth.session.allowedAccounts.length > 0;
-
     const distinctBrands = Array.from(new Set(sheetRows.map((r) => r.brandKey)));
     const brandMap = {};
 
     await Promise.all(
       distinctBrands.map(async (brandKey) => {
         const matchedAccount = matchAccountForBrandKey(brandKey, allAccounts);
-        if (isAccountScoped) {
-          const allowed = matchedAccount
-            ? canAccessAccount(auth.session, matchedAccount.id)
-            : canAccessAccount(auth.session, brandKey);
-          if (!allowed) return;
-        }
+        if (!canSeeBranch(auth.session, brandKey, matchedAccount?.id)) return;
         const snapshot = await getAccountMetricsSnapshot(matchedAccount, forceRefresh);
         brandMap[brandKey] = {
           account: matchedAccount
