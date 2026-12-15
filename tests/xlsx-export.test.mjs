@@ -171,3 +171,44 @@ test("YouTube workbook exports channel, uploads and Studio data, labelling a mis
   assert.deepEqual(sheetRows(online, "Traffic sources")[1], ["YouTube Search", 1000, 2000, 25]);
   assert.ok(sheetRows(online, "Countries") && sheetRows(online, "Demographics") && sheetRows(online, "Top by watch time"));
 });
+
+test("Instagram summary for a selected week puts every measured value, saves and shares included, in the week column", () => {
+  const overview = {
+    connected: true,
+    followers: 3000,
+    followerGrowth: { weeklyGrowth: 1, monthlyGrowth: 2, series: [] },
+    selectedWeek: { startDate: "2026-12-07", endDate: "2026-12-13", followerNetGrowth: 14, followerGrowthPct: 0.47 },
+    windows: {
+      week: { views: 9000, reach: 4000, accountsEngaged: 300, totalInteractions: 2384, profileViews: 1489, saves: 57, shares: 31, websiteClicks: null },
+      month: null,
+    },
+  };
+  const sheets = buildInstagramSheets({ accountName: "CCWS", handle: "ccws", overview, posts: igPosts, followers: 3000, exportedAt: "2026-12-15T09:00:00.000Z" });
+  const summary = sheetRows(sheets, "Summary");
+  assert.equal(summary[0][1], "Selected week (2026-12-07 → 2026-12-13)");
+  assert.deepEqual(findRow(summary, "Saves").slice(1, 3), [57, null]);
+  assert.deepEqual(findRow(summary, "Shares").slice(1, 3), [31, null]);
+  assert.equal(findRow(summary, "Website clicks")[1], "Not available");
+  assert.equal(findRow(summary, "Follower net change")[1], 14, "the week's own follower change, not the rolling 7 days");
+});
+
+test("YouTube summary for a selected week puts Studio likes, comments and shares in the week column", () => {
+  const sheets = buildYouTubeSheets({
+    accountName: "CCWS",
+    data: {
+      channel: { title: "CCWS", subscribers: 900 },
+      v2: {
+        connected: true,
+        window: { startDate: "2026-12-07", endDate: "2026-12-13", days: 7, selectedWeek: true },
+        overview: { totals: { views: 700, likes: 40, comments: 6, shares: 9, hoursWatched: 12 }, weekly: { views: 700 }, dailySeries: [] },
+      },
+    },
+    exportedAt: "2026-12-15T09:00:00.000Z",
+  });
+  const summary = sheetRows(sheets, "Summary");
+  assert.equal(summary[0][1], "Selected week (2026-12-07 → 2026-12-13)");
+  assert.deepEqual(findRow(summary, "Likes").slice(1, 3), [40, null]);
+  assert.deepEqual(findRow(summary, "Comments").slice(1, 3), [6, null]);
+  assert.deepEqual(findRow(summary, "Shares").slice(1, 3), [9, null]);
+  assert.equal(findRow(summary, "Views change vs previous 7 days %")[1], "Not available");
+});

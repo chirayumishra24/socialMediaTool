@@ -16,6 +16,8 @@ import {
   hashtagLift,
   bestPublishDay,
 } from "../post-metrics.js";
+import { attachVideoStats } from "../youtube/video-stats.js";
+import { STORIES_SHEET_HEADER, buildStoriesSheetRows, summarizeStories } from "../meta/stories-utils.js";
 
 const NA = "Not available";
 const DAY_MS = 86_400_000;
@@ -33,6 +35,9 @@ function dateTimeUtc(iso) {
 
 const SUMMARY_HEADER = ["Metric", "Last 7 days", "Last 28 days", "Source"];
 
+/** Header for a summary exported while a calendar week is selected: one value column. */
+const weekHeader = (startDate, endDate) => ["Metric", `Selected week (${startDate} → ${endDate})`, null, "Source"];
+
 /** Adds a sheet only when it has data rows beyond the header. */
 function pushSheet(sheets, name, header, rows) {
   if (rows.length) sheets.push({ name, rows: [header, ...rows] });
@@ -45,14 +50,17 @@ function pushSheet(sheets, name, header, rows) {
  * @param {object|null} input.overview      /api/meta/insights/overview payload (connected) or null
  * @param {object[]} input.posts            /api/meta/instagram/scrape posts
  * @param {number|null} input.followers
+ * @param {object[]|null} [input.stories]   saved stories for the window (own account only); null = not applicable
  * @param {string} [input.exportedAt]       ISO timestamp
  */
-export function buildInstagramSheets({ accountName, handle, overview, posts = [], followers = null, exportedAt = new Date().toISOString() }) {
+export function buildInstagramSheets({ accountName, handle, overview, posts = [], followers = null, stories = null, exportedAt = new Date().toISOString() }) {
   const list = Array.isArray(posts) ? posts : [];
   const connected = Boolean(overview?.connected);
   const week = overview?.windows?.week || {};
   const month = overview?.windows?.month || {};
   const fg = overview?.followerGrowth || null;
+  // A selected calendar week fills one column; the rolling 7/28-day windows don't apply.
+  const sel = connected ? overview?.selectedWeek || null : null;
   const summary = summarizePosts(list, followers);
   const best = bestPublishDay(list);
 
@@ -63,8 +71,8 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
     ? `Derived from the ${list.length} most recent posts (likes + comments)`
     : "Not available — no posts loaded";
 
-  const windowRow = (label, w, m) => [label, connected ? orNA(w) : NA, connected ? orNA(m) : NA, META];
-  const monthOnlyRow = (label, m) => [label, null, connected ? orNA(m) : NA, connected ? `${META} (28-day window only)` : META];
+  const windowRow = (label, w, m) =>
+    sel ? [label, orNA(w), null, META] : [label, connected ? orNA(w) : NA, connected ? orNA(m) : NA, META];
   const postRow = (label, value) => [label, value ?? NA, null, POSTS_SRC];
 
   const summaryRows = [
@@ -74,16 +82,16 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
     ["Followers", orNA(followers), null, num(followers) == null ? NA : connected ? META : "Instagram profile"],
     ["Following", connected ? orNA(overview.following) : NA, null, META],
     ["Posts on profile", connected ? orNA(overview.mediaCount) : NA, null, META],
-    windowRow("Follower net change", fg?.weeklyGrowth, fg?.monthlyGrowth),
-    windowRow("Follower growth %", round(fg?.weeklyGrowthPct), round(fg?.monthlyGrowthPct)),
+    windowRow("Follower net change", sel ? sel.followerNetGrowth : fg?.weeklyGrowth, fg?.monthlyGrowth),
+    windowRow("Follower growth %", round(sel ? sel.followerGrowthPct : fg?.weeklyGrowthPct), round(fg?.monthlyGrowthPct)),
     windowRow("Views", week.views, month.views),
     windowRow("Reach", week.reach, month.reach),
     windowRow("Accounts engaged", week.accountsEngaged, month.accountsEngaged),
     windowRow("Total interactions", week.totalInteractions, month.totalInteractions),
     windowRow("Profile visits", week.profileViews, month.profileViews),
-    monthOnlyRow("Saves", month.saves),
-    monthOnlyRow("Shares", month.shares),
-    monthOnlyRow("Website clicks", month.websiteClicks),
+    windowRow("Saves", week.saves, month.saves),
+    windowRow("Shares", week.shares, month.shares),
+    windowRow("Website clicks", week.websiteClicks, month.websiteClicks),
     postRow("Posts analysed", summary.postCount),
     postRow("Oldest post analysed", dateOnly(summary.since)),
     postRow("Total likes", list.length ? summary.totalLikes : null),
@@ -99,7 +107,21 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
     ],
   ];
 
-  const sheets = [{ name: "Summary", rows: [SUMMARY_HEADER, ...summaryRows] }];
+  if (Array.isArray(stories)) {
+    const st = summarizeStories(stories);
+    const STORY_SRC = st.count
+      ? `Measured — ${st.count} stories saved while live (Meta keeps stories 24 hours)`
+      : "Not available — no stories saved for this period";
+    summaryRows.push(
+      ["Stories published (saved)", st.count, null, STORY_SRC],
+      ["Story views (total)", orNA(st.totals.views), null, STORY_SRC],
+      ["Story reach (total)", orNA(st.totals.reach), null, STORY_SRC],
+      ["Story replies (total)", orNA(st.totals.replies), null, STORY_SRC],
+      ["Story shares (total)", orNA(st.totals.shares), null, STORY_SRC]
+    );
+  }
+
+  const sheets = [{ name: "Summary", rows: [sel ? weekHeader(sel.startDate, sel.endDate) : SUMMARY_HEADER, ...summaryRows] }];
 
   // Per-post insight columns are only included when at least one post has them.
   const optional = [
@@ -137,6 +159,18 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
       p.url || "",
     ])
   );
+
+  if (Array.isArray(stories)) {
+    sheets.push({
+      name: "Stories",
+      rows: stories.length
+        ? [STORIES_SHEET_HEADER, ...buildStoriesSheetRows(stories)]
+        : [
+            STORIES_SHEET_HEADER,
+            ["No stories saved for this period. Meta only reports a story while it is live (24 hours); the tool saves live stories hourly, so stories that expired before saving started can't be recovered."],
+          ],
+    });
+  }
 
   // Weeks older than the oldest analysed post are not covered, so they are dropped rather than shown as 0.
   const since = Date.parse(summary.since);
@@ -189,6 +223,12 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
   return sheets;
 }
 
+/** Why a per-video Studio stat is missing: not connected, or the error YouTube gave. */
+function videoStatNote(stats, error) {
+  if (!stats?.connected) return "Not available — YouTube Studio not connected";
+  return error ? `Not available — ${error}` : NA;
+}
+
 /**
  * @param {object} input
  * @param {string} input.accountName
@@ -198,11 +238,14 @@ export function buildInstagramSheets({ accountName, handle, overview, posts = []
 export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().toISOString() }) {
   const channel = data?.channel || null;
   const recent = data?.recentSummary || null;
-  const videos = Array.isArray(data?.recentVideos) ? data.recentVideos : [];
+  const videoStats = data?.videoStats || null;
+  const videos = attachVideoStats(Array.isArray(data?.recentVideos) ? data.recentVideos : [], videoStats);
   const v2 = data?.v2 || null;
   const studio = v2?.connected && v2?.overview ? v2 : null;
   const totals = studio?.overview?.totals || {};
   const weekly = studio?.overview?.weekly || {};
+  // With a calendar week selected, Studio totals ARE that week: one value column.
+  const selWeek = studio?.window?.selectedWeek ? studio.window : null;
 
   const CHANNEL_SRC = channel ? "Measured — YouTube Data API (public channel stats)" : "Not available — no channel loaded";
   const STUDIO = studio
@@ -212,9 +255,9 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
     ? `Derived from the ${recent.videosAnalyzed} most recent uploads`
     : "Not available — no uploads loaded";
 
-  const studioRow = (label, w, m) => [label, studio ? orNA(w) : NA, studio ? orNA(m) : NA, STUDIO];
-  const studioMonthRow = (label, m) => [label, null, studio ? orNA(m) : NA, STUDIO];
-  const studioWeekRow = (label, w) => [label, studio ? orNA(w) : NA, null, STUDIO];
+  const studioRow = (label, w, m) =>
+    selWeek ? [label, orNA(m), null, STUDIO] : [label, studio ? orNA(w) : NA, studio ? orNA(m) : NA, STUDIO];
+  const studioWeekRow = (label, w) => [label, studio && !selWeek ? orNA(w) : NA, null, STUDIO];
   const recentRow = (label, v) => [label, recent ? orNA(v) : NA, null, RECENT_SRC];
 
   const summaryRows = [
@@ -230,13 +273,13 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
     studioWeekRow("Views change vs previous 7 days %", weekly.viewsDeltaPct),
     studioRow("Watch time (hours)", weekly.hoursWatched, totals.hoursWatched),
     studioRow("Net subscribers", weekly.netSubscribers, totals.netSubscribers),
-    studioMonthRow("Subscribers gained", totals.subsGained),
-    studioMonthRow("Subscribers lost", totals.subsLost),
-    studioMonthRow("Avg view duration (seconds)", totals.avgViewDurationSec),
-    studioMonthRow("Avg % viewed", totals.avgViewPercentage),
-    studioMonthRow("Likes", totals.likes),
-    studioMonthRow("Comments", totals.comments),
-    studioMonthRow("Shares", totals.shares),
+    studioRow("Subscribers gained", weekly.subsGained, totals.subsGained),
+    studioRow("Subscribers lost", weekly.subsLost, totals.subsLost),
+    studioRow("Avg view duration (seconds)", null, totals.avgViewDurationSec),
+    studioRow("Avg % viewed", null, totals.avgViewPercentage),
+    studioRow("Likes", weekly.likes, totals.likes),
+    studioRow("Comments", weekly.comments, totals.comments),
+    studioRow("Shares", weekly.shares, totals.shares),
     recentRow("Uploads analysed", recent?.videosAnalyzed),
     recentRow("Views on those uploads", recent?.recentViews),
     recentRow("Likes on those uploads", recent?.recentLikes),
@@ -249,12 +292,26 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
     recentRow("Long-form avg views", round(recent?.longAvgViews, 0)),
   ];
 
-  const sheets = [{ name: "Summary", rows: [SUMMARY_HEADER, ...summaryRows] }];
+  const sheets = [
+    { name: "Summary", rows: [selWeek ? weekHeader(selWeek.startDate, selWeek.endDate) : SUMMARY_HEADER, ...summaryRows] },
+  ];
 
   pushSheet(
     sheets,
     "Videos",
-    ["Published (UTC)", "Title", "Format", "Duration (seconds)", "Views", "Likes", "Comments", "Engagement %", "Link"],
+    [
+      "Published (UTC)",
+      "Title",
+      "Format",
+      "Duration (seconds)",
+      "Views",
+      "Likes",
+      "Comments",
+      "Engagement %",
+      "Shares",
+      "Reach (thumbnail impressions)",
+      "Link",
+    ],
     [...videos].sort(byDateDesc("publishedAt")).map((v) => [
       dateTimeUtc(v.publishedAt),
       v.title || "",
@@ -264,6 +321,8 @@ export function buildYouTubeSheets({ accountName, data, exportedAt = new Date().
       num(v.likes),
       num(v.comments),
       round(v.engagementRate),
+      num(v.shares) ?? videoStatNote(videoStats, videoStats?.error),
+      num(v.impressions) ?? videoStatNote(videoStats, videoStats?.impressionsError),
       v.url || "",
     ])
   );

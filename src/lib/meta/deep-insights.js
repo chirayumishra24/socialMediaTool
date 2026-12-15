@@ -360,8 +360,11 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
     interactions28,
     profileViews7,
     profileViews28,
+    saves7,
     saves28,
+    shares7,
     shares28,
+    websiteClicks7,
     websiteClicks28,
     demographics,
   ] = await Promise.all([
@@ -377,8 +380,11 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
     fetchTotalValueMetric(igId, "total_interactions", since28, until, accountId, metricErrors),
     fetchTotalValueMetric(igId, "profile_views", since7, until, accountId, metricErrors),
     fetchTotalValueMetric(igId, "profile_views", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "saves", since7, until, accountId, metricErrors),
     fetchTotalValueMetric(igId, "saves", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "shares", since7, until, accountId, metricErrors),
     fetchTotalValueMetric(igId, "shares", since28, until, accountId, metricErrors),
+    fetchTotalValueMetric(igId, "website_clicks", since7, until, accountId, metricErrors),
     fetchTotalValueMetric(igId, "website_clicks", since28, until, accountId, metricErrors),
     fetchAudienceDemographics(accountId).catch(() => ({ available: false })),
   ]);
@@ -405,6 +411,9 @@ export async function fetchDashboardOverview(accountId, { startDate, endDate } =
         accountsEngaged: engaged7,
         totalInteractions: interactions7,
         profileViews: profileViews7,
+        saves: saves7,
+        shares: shares7,
+        websiteClicks: websiteClicks7,
       },
       month: {
         views: views28,
@@ -584,6 +593,14 @@ export async function fetchDeepPostInsights(mediaId, mediaType, mediaProductType
   return {};
 }
 
+/** First of `keys` Meta actually returned for a post, else null. */
+function pickMeasured(insights, ...keys) {
+  for (const key of keys) {
+    if (typeof insights?.[key] === "number") return insights[key];
+  }
+  return null;
+}
+
 /**
  * Fetch all recent posts along with their deep insights.
  * @param {number} limit — max posts to fetch (default 50)
@@ -637,6 +654,14 @@ export async function fetchAllPostsWithDeepInsights(limit = 50, accountId) {
         videoViews: insights.views || insights.plays || 0,
         avgWatchTime: insights.ig_reels_avg_watch_time || 0,
         totalWatchTime: insights.ig_reels_video_view_total_time || 0,
+      },
+      // Same numbers, but null where Meta returned no value (the `insights`
+      // block above zero-fills for the calendar agent). Use this for display.
+      measured: {
+        views: pickMeasured(insights, "views", "plays"),
+        reach: pickMeasured(insights, "reach"),
+        saves: pickMeasured(insights, "saved", "saves"),
+        shares: pickMeasured(insights, "shares"),
       },
     };
   });

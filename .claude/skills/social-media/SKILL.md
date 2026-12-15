@@ -81,7 +81,7 @@ by the next request. Persist through Firestore, with an in-memory fallback:
 follow the same shape — copy it, don't invent a new one.
 
 Collections: `skilizee_users`, `meta_tokens`, `meta_response_cache`, `scheduled_posts`,
-`analytics_snapshots`, `youtube_snapshots`, `post_performance_log`, `content_calendars`,
+`analytics_snapshots`, `youtube_snapshots`, `story_snapshots`, `post_performance_log`, `content_calendars`,
 `workflow_items`, `login_attempts`.
 
 **Daily history.** `POST /api/cron/daily-snapshot` (Bearer `CRON_SECRET`,
@@ -99,6 +99,20 @@ snapshot, 7-day follower drop ≥ max(10, 1%), posts ≥2× or ≤0.5× the earl
 median) and a weekly summary per account built from stored history. The Sheet's
 Apps Script emails them with MailApp to `SMT_REPORT_RECIPIENTS`; the app itself
 sends no email. Rules live in `digest-rules.js`.
+
+**Stories are only measurable while live.** Meta lists a story and its
+insights for 24 hours only. `captureLiveStories` (`stories.js`) saves each live
+story's latest numbers to `story_snapshots/story_<accountId>_<YYYYMMDDTHHMMSS>_<storyId>`;
+it runs hourly from the Sheet (`POST /api/cron/stories-snapshot`) and whenever
+`GET /api/meta/insights/stories` is opened (at most every 15 minutes). A story
+that expired before a capture is gone for good.
+
+**Per-post and per-video stats.** `GET /api/meta/insights/posts` returns the
+account's own posts with `measured` views/reach/saves/shares (null when Meta
+returned nothing; the older `insights` block zero-fills for the calendar agent)
+and shares the `deep_posts` cache with the Sheet sync. YouTube per-video shares
+and reach (`videoThumbnailImpressions`) come from Studio via
+`fetchYouTubeVideoStats`, only for the connected channel's own uploads.
 Firestore rejects `undefined` — strip it (`JSON.parse(JSON.stringify(x))`)
 before writing.
 

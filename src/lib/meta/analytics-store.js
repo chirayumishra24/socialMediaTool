@@ -7,12 +7,15 @@
 
 import { assertAccountId } from "../accounts.js";
 import { historyDocId, isDateKey } from "./history-utils.js";
+import { storyDocId } from "./stories-utils.js";
 
 const SNAPSHOTS_COLLECTION = "analytics_snapshots";
 // Daily history: Instagram shares analytics_snapshots (ids `daily_…`, which
 // getRecentSnapshots never scans); YouTube has its own collection.
 const HISTORY_COLLECTIONS = { instagram: SNAPSHOTS_COLLECTION, youtube: "youtube_snapshots" };
 const HISTORY_MAX_DAYS = 400;
+// Instagram Stories, saved while live (Meta drops them after 24 hours).
+const STORIES_COLLECTION = "story_snapshots";
 const POST_PERFORMANCE_COLLECTION = "post_performance_log";
 
 // How far back the document-id range scans. Snapshots are written at most once
@@ -160,6 +163,54 @@ export async function getDailyHistory(platform, accountId, days = 90) {
   return records
     .filter((r) => r.accountId === accountId && isDateKey(r.date) && r.date >= since)
     .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ─── Instagram Stories ─────────────────────────────────────────
+
+let memoryStories = {};
+
+/** Save (merge) the latest numbers for one story. */
+export async function saveStorySnapshot(record) {
+  assertAccountId(record?.accountId, "saveStorySnapshot");
+  const id = storyDocId(record.accountId, record.timestamp, record.storyId);
+  if (!id) throw new Error("saveStorySnapshot: story needs a timestamp and id");
+  const doc = toFirestoreSafe({ ...record, id });
+  const db = await getFirestore();
+  if (db) {
+    await db.collection(STORIES_COLLECTION).doc(id).set(doc, { merge: true });
+    return doc;
+  }
+  memoryStories[id] = { ...(memoryStories[id] || {}), ...doc };
+  return memoryStories[id];
+}
+
+/**
+ * Stories published from `startDate` (YYYY-MM-DD, UTC) on, newest first.
+ * Ids start `story_<accountId>_<timestamp>`, so the id range is the date range.
+ */
+export async function getStorySnapshots(accountId, startDate) {
+  assertAccountId(accountId, "getStorySnapshots");
+  const prefix = `story_${accountId}_`;
+  const from = `${prefix}${String(startDate || "").replace(/-/g, "")}`;
+  let records = [];
+  const db = await getFirestore();
+  if (db) {
+    const { FieldPath } = await import("firebase-admin/firestore");
+    const snap = await db
+      .collection(STORIES_COLLECTION)
+      .orderBy(FieldPath.documentId())
+      .startAt(from)
+      .endAt(`${prefix}\uf8ff`)
+      .get();
+    snap.forEach((doc) => records.push(doc.data()));
+  } else {
+    records = Object.entries(memoryStories)
+      .filter(([id]) => id >= from && id.startsWith(prefix))
+      .map(([, rec]) => rec);
+  }
+  return records
+    .filter((r) => r.accountId === accountId)
+    .sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
 }
 
 // ─── Snapshot CRUD ─────────────────────────────────────────────

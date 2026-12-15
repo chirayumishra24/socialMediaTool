@@ -61,6 +61,7 @@ import { useCachedMeta } from "@/lib/useCachedMeta";
 import { DEEP_INSIGHTS_CACHE_TTL_MS, formatCacheAge } from "@/lib/meta-cache";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
 import HistoryPanel from "@/components/HistoryPanel";
+import { attachVideoStats } from "@/lib/youtube/video-stats";
 import { buildYouTubeSheets } from "@/lib/export/analytics-workbook";
 import { filterItemsByWeek } from "@/lib/week-filter";
 import WeekCalendarFilter from "@/components/WeekCalendarFilter";
@@ -188,7 +189,12 @@ export default function YouTubeAnalytics() {
 
   const data = ytQuery.data;
   const channel = data?.channel;
-  const allRecentVideos = useMemo(() => data?.recentVideos || [], [data?.recentVideos]);
+  // Shares and reach (thumbnail impressions) come from Studio, for the connected channel's uploads only.
+  const allRecentVideos = useMemo(
+    () => attachVideoStats(data?.recentVideos || [], data?.videoStats),
+    [data?.recentVideos, data?.videoStats]
+  );
+  const hasVideoStats = Boolean(data?.videoStats?.connected);
   const recentVideos = useMemo(
     () =>
       selectedWeek
@@ -247,6 +253,8 @@ export default function YouTubeAnalytics() {
     return [...filtered].sort((a, b) => {
       if (videoSortBy === "engagement") return (b.engagementRate || 0) - (a.engagementRate || 0);
       if (videoSortBy === "likes") return (b.likes || 0) - (a.likes || 0);
+      if (videoSortBy === "shares") return (b.shares ?? -1) - (a.shares ?? -1);
+      if (videoSortBy === "reach") return (b.impressions ?? -1) - (a.impressions ?? -1);
       if (videoSortBy === "date") return String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""));
       return (b.views || 0) - (a.views || 0);
     });
@@ -678,6 +686,8 @@ export default function YouTubeAnalytics() {
                   <option value="engagement">Sort: Eng. Rate</option>
                   <option value="likes">Sort: Likes</option>
                   <option value="date">Sort: Newest</option>
+                  {hasVideoStats && <option value="shares">Sort: Shares</option>}
+                  {hasVideoStats && <option value="reach">Sort: Reach</option>}
                 </select>
 
                 <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
@@ -717,6 +727,8 @@ export default function YouTubeAnalytics() {
                       <th className="py-3 px-3 text-right">Likes</th>
                       <th className="py-3 px-3 text-right">Comments</th>
                       <th className="py-3 px-3 text-right">Eng. Rate</th>
+                      {hasVideoStats && <th className="py-3 px-3 text-right">Shares</th>}
+                      {hasVideoStats && <th className="py-3 px-3 text-right" title="Thumbnail impressions (YouTube Studio)">Reach</th>}
                       <th className="py-3 px-4 text-right">Published</th>
                     </tr>
                   </thead>
@@ -743,6 +755,8 @@ export default function YouTubeAnalytics() {
                         <td className="py-3 px-3 text-right font-mono text-rose-600">{fmtInt(v.likes)}</td>
                         <td className="py-3 px-3 text-right font-mono text-slate-600 dark:text-slate-300">{fmtInt(v.comments)}</td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">{v.engagementRate.toFixed(2)}%</td>
+                        {hasVideoStats && <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(v.shares)}</td>}
+                        {hasVideoStats && <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(v.impressions)}</td>}
                         <td className="py-3 px-4 text-right text-slate-400">
                           {v.publishedAt ? new Date(v.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
                         </td>
@@ -750,13 +764,19 @@ export default function YouTubeAnalytics() {
                     ))}
                     {filteredSortedVideos.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-xs font-bold text-slate-400">
+                        <td colSpan={hasVideoStats ? 10 : 8} className="py-8 text-center text-xs font-bold text-slate-400">
                           No uploads match the selected filter.
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
+                {hasVideoStats && (data.videoStats.error || data.videoStats.impressionsError) && (
+                  <p className="px-4 py-2 text-[10px] text-rose-600">
+                    {data.videoStats.error ? `Shares unavailable: ${data.videoStats.error}. ` : ""}
+                    {data.videoStats.impressionsError ? `Reach unavailable: ${data.videoStats.impressionsError}` : ""}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

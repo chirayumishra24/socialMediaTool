@@ -105,6 +105,11 @@ export function summarizeV2DailyReport(report) {
         prev7Views > 0 ? Math.round(((last7Views - prev7Views) / prev7Views) * 1000) / 10 : null,
       hoursWatched: Math.round((last7Minutes / 60) * 10) / 10,
       netSubscribers: last7NetSubs,
+      subsGained: sumField(last7, "subsGained"),
+      subsLost: sumField(last7, "subsLost"),
+      likes: sumField(last7, "likes"),
+      comments: sumField(last7, "comments"),
+      shares: sumField(last7, "shares"),
     },
     dailySeries: days,
   };
@@ -329,5 +334,68 @@ export async function fetchYouTubeAnalyticsV2(
     countries,
     demographics,
     topVideosByWatchTime,
+  };
+}
+
+// ─── Per-video Studio stats (shares, reach) ──────────────────────
+
+/**
+ * Lifetime Studio stats for specific uploads: shares and thumbnail
+ * impressions ("reach"). Two queries so a refused impressions metric doesn't
+ * lose shares. Needs the account's YouTube Studio connection.
+ * @param {string} accountId
+ * @param {Array<{ id: string, publishedAt?: string }>} videos  at most 50
+ * @returns {Promise<{ connected: boolean, byId: object, error?: string|null, impressionsError?: string|null }>}
+ */
+export async function fetchYouTubeVideoStats(accountId, videos = []) {
+  const list = (Array.isArray(videos) ? videos : []).filter((v) => v?.id).slice(0, 50);
+  if (!list.length) return { connected: false, byId: {} };
+
+  const auth = await getValidYouTubeAccessToken(accountId).catch((err) => ({ error: err.message }));
+  if (!auth || auth.error || !auth.accessToken) {
+    return { connected: false, byId: {}, error: auth?.error || null };
+  }
+
+  const earliest = list
+    .map((v) => String(v.publishedAt || "").slice(0, 10))
+    .filter(Boolean)
+    .sort()[0];
+  const base = {
+    ids: "channel==MINE",
+    startDate: earliest || isoDateDaysAgo(365),
+    endDate: isoDateDaysAgo(0),
+    dimensions: "video",
+    filters: `video==${list.map((v) => v.id).join(",")}`,
+    maxResults: list.length,
+  };
+
+  const [engagementRes, reachRes] = await Promise.allSettled([
+    queryV2Report(auth.accessToken, { ...base, metrics: "views,shares,estimatedMinutesWatched,averageViewPercentage", sort: "-views" }),
+    queryV2Report(auth.accessToken, { ...base, metrics: "videoThumbnailImpressions", sort: "-videoThumbnailImpressions" }),
+  ]);
+
+  const byId = {};
+  if (engagementRes.status === "fulfilled") {
+    for (const r of rowsToObjects(engagementRes.value)) {
+      byId[r.video] = {
+        ...(byId[r.video] || {}),
+        shares: Number(r.shares),
+        minutesWatched: Number(r.estimatedMinutesWatched),
+        avgViewPercentage: Math.round(Number(r.averageViewPercentage) * 10) / 10,
+      };
+    }
+  }
+  if (reachRes.status === "fulfilled") {
+    for (const r of rowsToObjects(reachRes.value)) {
+      byId[r.video] = { ...(byId[r.video] || {}), impressions: Number(r.videoThumbnailImpressions) };
+    }
+  }
+
+  return {
+    connected: true,
+    window: { startDate: base.startDate, endDate: base.endDate },
+    byId,
+    error: engagementRes.status === "rejected" ? engagementRes.reason?.message || "Failed" : null,
+    impressionsError: reachRes.status === "rejected" ? reachRes.reason?.message || "Failed" : null,
   };
 }

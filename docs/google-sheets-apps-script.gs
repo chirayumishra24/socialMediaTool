@@ -88,9 +88,30 @@ function syncLataMaam() {
   syncSingleSchool("lata-maam", { forceRefresh: true });
 }
 
-/** Hourly trigger target — keeps all 4 school tabs synced automatically. */
+/**
+ * Hourly trigger target — keeps all 4 school tabs synced automatically, and
+ * saves live Instagram stories (Meta drops them after 24 hours).
+ */
 function syncAllBrandsScheduled() {
+  try {
+    captureStories_();
+  } catch (err) {
+    console.error("Stories capture failed: " + err.message);
+  }
   syncAllSchools({ forceRefresh: true });
+}
+
+function captureStories_() {
+  const response = UrlFetchApp.fetch(CONFIG.API_BASE_URL + "/api/cron/stories-snapshot", {
+    method: "post",
+    headers: { Authorization: "Bearer " + getApiSecret_(), Accept: "application/json" },
+    muteHttpExceptions: true,
+  });
+  const payload = JSON.parse(response.getContentText() || "{}");
+  if (response.getResponseCode() >= 300 || !payload.ok) {
+    throw new Error(payload.error || response.getContentText());
+  }
+  return payload;
 }
 
 function fetchWeeklyReports_(accountId, options) {
@@ -273,7 +294,7 @@ function installHourlyTrigger() {
     }
   });
   ScriptApp.newTrigger("syncAllBrandsScheduled").timeBased().everyHours(1).create();
-  SpreadsheetApp.getUi().alert("Hourly auto-sync enabled for all 4 school tabs (SkilliZee, CCIS, CCWS, Lata Ma'am).");
+  SpreadsheetApp.getUi().alert("Hourly auto-sync enabled for all 4 school tabs (SkilliZee, CCIS, CCWS, Lata Ma'am), including Instagram stories capture.");
 }
 
 // ─── Daily history snapshot ──────────────────────────────────────

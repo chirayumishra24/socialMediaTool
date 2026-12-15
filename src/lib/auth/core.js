@@ -216,6 +216,8 @@ const INSTAGRAM_ANALYTICS_API_PATHS = [
   "/api/meta/instagram/scrape",
   "/api/meta/facebook/posts",
   "/api/meta/facebook/insights",
+  "/api/meta/insights/posts",
+  "/api/meta/insights/stories",
 ];
 
 /**

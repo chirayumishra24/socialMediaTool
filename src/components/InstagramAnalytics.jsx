@@ -44,10 +44,12 @@ import {
   hashtagLift,
   bestPublishDay,
   interactionsOf,
+  attachPostInsights,
 } from "@/lib/post-metrics";
 import { exportToXlsx } from "@/lib/export/excel-exporter";
 import HistoryPanel from "@/components/HistoryPanel";
 import FacebookPagePanel from "@/components/FacebookPagePanel";
+import StoriesPanel from "@/components/StoriesPanel";
 import { buildInstagramSheets } from "@/lib/export/analytics-workbook";
 import { firstMetricIssue } from "@/lib/meta/meta-errors";
 import MetricIssueNote from "./MetricIssueNote";
@@ -174,10 +176,53 @@ export default function InstagramAnalytics() {
     shouldCache: (d) => Boolean(d && d.ok !== false && !d.needsManualInput),
   });
 
+  // Per-post views / reach / saves / shares — only Meta insights for the account's own posts.
+  const postInsightsQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: "post_insights",
+    ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    enabled: accountsReady && !isCustomHandle,
+    fetcher: async (force, signal) => {
+      const params = new URLSearchParams({ accountId: activeAccount.id });
+      if (force) params.set("refresh", "true");
+      const res = await fetch(`/api/meta/insights/posts?${params.toString()}`, { signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Post insights failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d?.ok && Array.isArray(d.posts) && d.posts.length),
+  });
+
+  // Stories are saved while live (Meta keeps them 24h); this also captures any live now.
+  const storiesQuery = useCachedMeta({
+    accountId: activeAccount.id,
+    cacheKey: `stories${selectedWeek ? `:${selectedWeek.startDate}:${selectedWeek.endDate}` : ""}`,
+    ttlMs: DEEP_INSIGHTS_CACHE_TTL_MS,
+    enabled: accountsReady && !isCustomHandle,
+    fetcher: async (force, signal) => {
+      const params = new URLSearchParams({ accountId: activeAccount.id });
+      if (selectedWeek?.startDate && selectedWeek?.endDate) {
+        params.set("startDate", selectedWeek.startDate);
+        params.set("endDate", selectedWeek.endDate);
+      }
+      if (force) params.set("refresh", "true");
+      const res = await fetch(`/api/meta/insights/stories?${params.toString()}`, { signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `Stories failed (${res.status})`);
+      return data;
+    },
+    shouldCache: (d) => Boolean(d?.ok),
+  });
+
   const overview = !isCustomHandle && overviewQuery.data?.connected ? overviewQuery.data : null;
   const liveData = scrapeQuery.data;
   const liveProfile = liveData && !liveData.needsManualInput ? liveData.profile : null;
-  const allPosts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
+  const scrapedPosts = liveData?.posts?.length ? liveData.posts : NO_POSTS;
+  const insightPosts = isCustomHandle ? null : postInsightsQuery.data?.posts;
+  const allPosts = useMemo(
+    () => (insightPosts ? attachPostInsights(scrapedPosts, insightPosts) : scrapedPosts),
+    [scrapedPosts, insightPosts]
+  );
   const posts = useMemo(
     () =>
       selectedWeek
@@ -229,6 +274,7 @@ export default function InstagramAnalytics() {
       return classifyPostFormat(p) === formatFilter;
     });
     return [...filtered].sort((a, b) => {
+      if (["views", "reach", "saves", "shares"].includes(sortBy)) return (b[sortBy] ?? -1) - (a[sortBy] ?? -1);
       if (sortBy === "likes") return (b.likes || 0) - (a.likes || 0);
       if (sortBy === "comments") return (b.comments || 0) - (a.comments || 0);
       if (sortBy === "engagement") {
@@ -249,7 +295,11 @@ export default function InstagramAnalytics() {
   };
 
   const refreshAll = () => {
-    if (!isCustomHandle) overviewQuery.refresh();
+    if (!isCustomHandle) {
+      overviewQuery.refresh();
+      postInsightsQuery.refresh();
+      storiesQuery.refresh();
+    }
     if (targetHandle) scrapeQuery.refresh();
   };
 
@@ -257,6 +307,7 @@ export default function InstagramAnalytics() {
   const isLoading = scrapeQuery.loading && overviewQuery.loading;
   const lastSyncedAt = scrapeQuery.fetchedAt || overviewQuery.fetchedAt;
   const canExport = Boolean(overview || posts.length);
+  const hasPostInsights = allPosts.some((p) => p.views != null || p.reach != null || p.saves != null || p.shares != null);
 
   const handleExport = () => {
     exportToXlsx(
@@ -267,6 +318,7 @@ export default function InstagramAnalytics() {
         overview,
         posts,
         followers,
+        stories: isCustomHandle ? null : storiesQuery.data?.stories || [],
       })
     );
   };
@@ -785,6 +837,14 @@ export default function InstagramAnalytics() {
                   <option value="comments">Sort: Comments</option>
                   <option value="engagement">Sort: Eng. Rate</option>
                   <option value="date">Sort: Newest</option>
+                  {hasPostInsights && (
+                    <>
+                      <option value="views">Sort: Views</option>
+                      <option value="reach">Sort: Reach</option>
+                      <option value="saves">Sort: Saves</option>
+                      <option value="shares">Sort: Shares</option>
+                    </>
+                  )}
                 </select>
 
                 <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
@@ -815,6 +875,14 @@ export default function InstagramAnalytics() {
                       <th className="py-3 px-3 text-right">Comments</th>
                       <th className="py-3 px-3 text-right">Interactions</th>
                       <th className="py-3 px-3 text-right">Eng. Rate</th>
+                      {hasPostInsights && (
+                        <>
+                          <th className="py-3 px-3 text-right">Views</th>
+                          <th className="py-3 px-3 text-right">Reach</th>
+                          <th className="py-3 px-3 text-right">Shares</th>
+                          <th className="py-3 px-3 text-right">Saves</th>
+                        </>
+                      )}
                       <th className="py-3 px-4 text-right">Published</th>
                     </tr>
                   </thead>
@@ -851,6 +919,14 @@ export default function InstagramAnalytics() {
                           <td className="py-3 px-3 text-right font-mono text-slate-600 dark:text-slate-300">{fmtInt(post.comments)}</td>
                           <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">{fmtInt(inter)}</td>
                           <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">{eng != null ? `${eng}%` : "—"}</td>
+                          {hasPostInsights && (
+                            <>
+                              <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(post.views)}</td>
+                              <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(post.reach)}</td>
+                              <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(post.shares)}</td>
+                              <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-200">{fmtInt(post.saves)}</td>
+                            </>
+                          )}
                           <td className="py-3 px-4 text-right text-slate-400">
                             {post.timestamp ? new Date(post.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
                           </td>
@@ -859,7 +935,7 @@ export default function InstagramAnalytics() {
                     })}
                     {filteredSortedPosts.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="py-8 text-center text-xs font-bold text-slate-400">
+                        <td colSpan={hasPostInsights ? 11 : 7} className="py-8 text-center text-xs font-bold text-slate-400">
                           No Instagram posts match this filter.
                         </td>
                       </tr>
@@ -901,6 +977,14 @@ export default function InstagramAnalytics() {
               </div>
             )}
           </div>
+          {!isCustomHandle && (
+            <StoriesPanel
+              data={storiesQuery.data}
+              loading={storiesQuery.loading}
+              error={storiesQuery.error}
+              weekLabel={selectedWeek?.label || null}
+            />
+          )}
           {!isCustomHandle && (
             <FacebookPagePanel accountId={activeAccount.id} accountName={activeAccount.name} />
           )}

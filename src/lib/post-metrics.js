@@ -24,6 +24,35 @@ function formatKey(post) {
   return FORMATS.find((f) => f.match === post?.contentType)?.key || "static";
 }
 
+const normalizeUrl = (u) => String(u || "").replace(/\?.*$/, "").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * Attach measured per-post insights (/api/meta/insights/posts) to the posts
+ * list, matched by media id, then by permalink. Unmatched posts keep null —
+ * a post without insights is unknown, never 0.
+ * @param {object[]} posts          scrape posts
+ * @param {object[]} insightPosts   [{ id, permalink, measured: { views, reach, saves, shares } }]
+ */
+export function attachPostInsights(posts = [], insightPosts = []) {
+  const list = Array.isArray(posts) ? posts : [];
+  const source = Array.isArray(insightPosts) ? insightPosts : [];
+  if (!source.length) return list;
+  const byId = new Map(source.map((p) => [String(p.id), p]));
+  const byUrl = new Map(source.filter((p) => p.permalink).map((p) => [normalizeUrl(p.permalink), p]));
+  const pick = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  return list.map((post) => {
+    const match = byId.get(String(post.id)) || byUrl.get(normalizeUrl(post.url || post.permalink));
+    if (!match?.measured) return post;
+    return {
+      ...post,
+      views: pick(match.measured.views),
+      reach: pick(match.measured.reach),
+      saves: pick(match.measured.saves),
+      shares: pick(match.measured.shares),
+    };
+  });
+}
+
 /** Headline numbers for the posts window. */
 export function summarizePosts(posts = [], followers = null) {
   const list = Array.isArray(posts) ? posts : [];

@@ -3,7 +3,7 @@ import { requireSession } from "@/lib/auth/session";
 import { getAccountById } from "@/lib/accounts";
 import { resolveServerAccountId } from "@/lib/meta/account-store";
 import { fetchYouTubeChannelAnalytics } from "@/lib/youtube-analytics";
-import { fetchYouTubeAnalyticsV2 } from "@/lib/youtube/youtube-analytics-v2";
+import { fetchYouTubeAnalyticsV2, fetchYouTubeVideoStats } from "@/lib/youtube/youtube-analytics-v2";
 import { getYouTubeTokenData } from "@/lib/youtube/youtube-auth";
 import { isValidDateRange } from "@/lib/week-filter";
 import {
@@ -83,7 +83,13 @@ export async function GET(req) {
         : Promise.resolve({ connected: false }),
     ]);
 
-    const payload = { ...analytics, v2 };
+    // Per-video shares and reach come from Studio, so only for the connected channel's own uploads.
+    const ownChannel = Boolean(oauthToken?.refreshToken && analytics?.channel?.id && analytics.channel.id === oauthToken.channelId);
+    const videoStats = ownChannel
+      ? await fetchYouTubeVideoStats(accountId, analytics.recentVideos).catch((err) => ({ connected: true, byId: {}, error: err.message }))
+      : { connected: false, byId: {} };
+
+    const payload = { ...analytics, v2, videoStats };
     await setCachedMetaResponse(accountId, cacheKey, payload);
 
     return NextResponse.json({
