@@ -165,11 +165,13 @@ export function verifyToken(token, secret, { audience, now = Date.now() }) {
 /**
  * Requests that carry their own credential and must reach the route without a
  * session: login, SSO exchange, the cron sweep (CRON_SECRET), the Meta OAuth
- * redirect (nonce cookie), and the legacy `?check=true` cron ping.
+ * redirect (nonce cookie), shared report links (random token in the path,
+ * read-only), and the legacy `?check=true` cron ping.
  */
 export function isPublicApiRequest({ pathname, method, searchParams }) {
   if (pathname.startsWith("/api/cron/")) return true;
   if (method === "GET" && pathname === "/api/sheets/weekly-report") return true;
+  if (method === "GET" && /^\/api\/shared-report\/[^/]+$/.test(pathname)) return true;
   if (method === "POST" && ["/api/auth/login", "/api/auth/logout", "/api/auth/sso"].includes(pathname)) return true;
   if (method === "GET" && (pathname === "/api/meta/auth/callback" || pathname === "/api/youtube/auth/callback")) return true;
   if (method === "GET" && pathname === "/api/meta/schedule" && searchParams?.get("check") === "true") return true;

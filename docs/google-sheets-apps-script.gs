@@ -29,6 +29,9 @@ const CONFIG = {
     ccws: "CCWS",
     "lata-maam": "Lata Ma'am",
   },
+  // The targets file. The Google account running this script needs edit access.
+  TARGET_SHEET_ID: "16GwaJyfdHChIDUo45hpQIL3Q4eY4mJCutSdr-_6pXsY",
+  TARGET_TAB: "Target Dashboard",
 };
 
 function getApiSecret_() {
@@ -53,7 +56,9 @@ function onOpen() {
     .addItem("Sync CCWS Tab", "syncCcws")
     .addItem("Sync Lata Ma'am Tab", "syncLataMaam")
     .addSeparator()
-    .addItem("Enable Hourly Auto-Sync (All 4 Tabs)", "installHourlyTrigger")
+    .addItem("Update Target Dashboard", "syncTargetDashboardInteractive")
+    .addSeparator()
+    .addItem("Enable Hourly Auto-Sync (All 4 Tabs + Targets)", "installHourlyTrigger")
     .addSeparator()
     .addItem("Save Daily History Snapshot Now", "runDailySnapshotInteractive")
     .addItem("Enable Daily History Snapshot", "installDailySnapshotTrigger")
@@ -89,14 +94,20 @@ function syncLataMaam() {
 }
 
 /**
- * Hourly trigger target — keeps all 4 school tabs synced automatically, and
- * saves live Instagram stories (Meta drops them after 24 hours).
+ * Hourly trigger target — keeps all 4 school tabs and the Target Dashboard
+ * synced automatically, and saves live Instagram stories (Meta drops them
+ * after 24 hours).
  */
 function syncAllBrandsScheduled() {
   try {
     captureStories_();
   } catch (err) {
     console.error("Stories capture failed: " + err.message);
+  }
+  try {
+    syncTargetDashboard();
+  } catch (err) {
+    console.error("Target Dashboard update failed: " + err.message);
   }
   syncAllSchools({ forceRefresh: true });
 }
@@ -294,7 +305,135 @@ function installHourlyTrigger() {
     }
   });
   ScriptApp.newTrigger("syncAllBrandsScheduled").timeBased().everyHours(1).create();
-  SpreadsheetApp.getUi().alert("Hourly auto-sync enabled for all 4 school tabs (SkilliZee, CCIS, CCWS, Lata Ma'am), including Instagram stories capture.");
+  SpreadsheetApp.getUi().alert("Hourly auto-sync enabled for all 4 school tabs (SkilliZee, CCIS, CCWS, Lata Ma'am) and the Target Dashboard, including Instagram stories capture.");
+}
+
+// ─── Target Dashboard ────────────────────────────────────────────
+// Fills the "Target Dashboard" tab of the targets file with the last complete
+// week and the 28 days ending with it. It writes four columns, found by their
+// header, on rows it recognises by Brand and Metric: the two below, which it
+// adds in front of "Average Weekly" the first time, and the two "Average"
+// columns. Everything else in the tab, and every other tab, is left alone.
+
+const TARGET_EXTRA_COLUMNS = [
+  { header: "Unfollowers", key: "unfollowers", width: 130 },
+  { header: "Boosted post (which and when)", key: "boosts", width: 260 },
+];
+const TARGET_NOTE_PREFIX = "SkilliZee Sync: ";
+
+function syncTargetDashboardInteractive() {
+  const result = syncTargetDashboard({ forceRefresh: true });
+  SpreadsheetApp.getUi().alert("Target Dashboard updated for " + result.label + " (" + result.updated + " rows).");
+}
+
+function fetchTargetReport_(options) {
+  const opts = options || {};
+  const url = CONFIG.API_BASE_URL + "/api/cron/target-report" + (opts.forceRefresh ? "?refresh=true" : "");
+  const response = UrlFetchApp.fetch(url, {
+    method: "get",
+    headers: { Authorization: "Bearer " + getApiSecret_(), Accept: "application/json" },
+    muteHttpExceptions: true,
+  });
+  const status = response.getResponseCode();
+  const payload = JSON.parse(response.getContentText() || "{}");
+  if (status < 200 || status >= 300 || !payload.ok) {
+    throw new Error("Target report failed (" + status + "): " + (payload.error || response.getContentText()));
+  }
+  return payload;
+}
+
+function normalizeText_(value) {
+  return String(value == null ? "" : value).replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** "Dec 7 - 13" or "Nov 30 - Dec 6", as the team writes it in the header. */
+function shortRange_(startDate, endDate) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const s = startDate.split("-").map(Number);
+  const e = endDate.split("-").map(Number);
+  return months[s[1] - 1] + " " + s[2] + " - " + (s[1] === e[1] ? "" : months[e[1] - 1] + " ") + e[2];
+}
+
+/** Text from a post caption must never be read by Sheets as a formula. */
+function safeText_(value) {
+  return typeof value === "string" && /^[=+\-@]/.test(value) ? "'" + value : value;
+}
+
+/** Adds our columns that are missing, in order, just before "Average Weekly". */
+function addTargetColumns_(sheet) {
+  TARGET_EXTRA_COLUMNS.forEach(function (c) {
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(normalizeText_);
+    if (headers.indexOf(normalizeText_(c.header)) !== -1) return;
+    const weekly = headers.findIndex(function (h) { return h.indexOf("average weekly") === 0; }) + 1;
+    if (!weekly) return; // reported by syncTargetDashboard
+    sheet.insertColumnBefore(weekly);
+    sheet.getRange(1, weekly + 1, sheet.getLastRow(), 1).copyTo(sheet.getRange(1, weekly), { formatOnly: true });
+    sheet.getRange(1, weekly).setValue(c.header);
+    sheet.getRange(2, weekly, sheet.getLastRow() - 1, 1).setWrap(true).setHorizontalAlignment("left").setFontWeight("normal");
+    sheet.setColumnWidth(weekly, c.width);
+  });
+}
+
+function syncTargetDashboard(options) {
+  const report = fetchTargetReport_(options);
+  const sheet = SpreadsheetApp.openById(CONFIG.TARGET_SHEET_ID).getSheetByName(CONFIG.TARGET_TAB);
+  if (!sheet) throw new Error('Tab "' + CONFIG.TARGET_TAB + '" was not found in the targets file.');
+
+  addTargetColumns_(sheet);
+  const all = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn());
+  const grid = all.getDisplayValues();
+  const cellNotes = all.getNotes();
+  const headers = grid[0].map(normalizeText_);
+  const find = function (test) { return headers.findIndex(test) + 1; }; // 1-based, 0 = missing
+  const brandCol = find(function (h) { return h === "brand"; });
+  const metricCol = find(function (h) { return h === "metric"; });
+  const weeklyCol = find(function (h) { return h.indexOf("average weekly") === 0; });
+  const monthlyCol = find(function (h) { return h.indexOf("average monthly") === 0; });
+  if (!brandCol || !metricCol || !weeklyCol || !monthlyCol) {
+    throw new Error("Row 1 must have the columns Brand, Metric, Average Weekly and Average Monthly.");
+  }
+
+  const extras = TARGET_EXTRA_COLUMNS.map(function (c) {
+    return { col: find(function (h) { return h === normalizeText_(c.header); }), key: c.key };
+  });
+
+  const weeklyHeader = "Average \nWeekly\n [" + shortRange_(report.week.startDate, report.week.endDate) + "]";
+  const sameWeek = headers[weeklyCol - 1] === normalizeText_(weeklyHeader);
+
+  const byRow = {};
+  report.rows.forEach(function (r) { byRow[normalizeText_(r.brand) + "|" + normalizeText_(r.metric)] = r; });
+
+  let brand = "";
+  let updated = 0;
+  for (let i = 1; i < grid.length; i++) {
+    // Brand is a merged cell: only its first row has the text.
+    if (normalizeText_(grid[i][brandCol - 1])) brand = normalizeText_(grid[i][brandCol - 1]);
+    const row = byRow[brand + "|" + normalizeText_(grid[i][metricCol - 1])];
+    if (!row) continue;
+
+    [[weeklyCol, row.weekly], [monthlyCol, row.monthly]].forEach(function (cell) {
+      const missing = cell[1] === null || cell[1] === undefined;
+      // Keep a number someone typed in for this same week when we have none.
+      if (missing && sameWeek && normalizeText_(grid[i][cell[0] - 1])) return;
+      sheet.getRange(i + 1, cell[0]).setValue(missing ? "Not available" : cell[1]);
+    });
+    extras.forEach(function (c) {
+      const value = row[c.key];
+      sheet.getRange(i + 1, c.col).setValue(value === null || value === undefined ? "" : safeText_(value));
+    });
+    // The caveats go in a hover note, unless a person wrote a note there.
+    const oldNote = cellNotes[i][weeklyCol - 1];
+    if (!oldNote || oldNote.indexOf(TARGET_NOTE_PREFIX) === 0) {
+      sheet.getRange(i + 1, weeklyCol).setNote(row.note ? TARGET_NOTE_PREFIX + row.note : "");
+    }
+    updated += 1;
+  }
+  if (!updated) throw new Error("No row in the tab matched a Brand and Metric from the tool.");
+
+  // Last, so an interrupted run is never labelled as the new week.
+  sheet.getRange(1, weeklyCol).setValue(weeklyHeader);
+  sheet.getRange(1, monthlyCol).setValue("Average\nMonthly\n [" + shortRange_(report.month.startDate, report.month.endDate) + "]");
+  return { updated: updated, label: report.week.label };
 }
 
 // ─── Daily history snapshot ──────────────────────────────────────

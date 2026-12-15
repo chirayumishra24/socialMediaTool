@@ -195,6 +195,12 @@ export default function TargetsDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/report"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold border border-slate-200 transition-all"
+          >
+            Weekly Report
+          </a>
           {sheetUrl && (
             <a
               href={sheetUrl}

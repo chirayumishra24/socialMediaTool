@@ -1,0 +1,209 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addMissingBranches,
+  adToBoost,
+  boostOverlaps,
+  buildTargetReport,
+  describeBoost,
+  excludeBoosted,
+  followerChange,
+  hasActiveBoost,
+  mergeBoosts,
+  organicInWeek,
+  resolveReportWindows,
+  splitFollowFlow,
+  splitPaid,
+} from "../src/lib/target-report.js";
+import { getTargetSheetCsvUrl, matchAccountForBrandKey, parseTargetDashboardCsv } from "../src/lib/targets-sheet.js";
+
+const NOW = new Date("2026-12-15T06:00:00Z"); // a Tuesday
+const WEEK = { startDate: "2026-12-07", endDate: "2026-12-13" };
+const TODAY = "2026-12-15";
+const POSTS = [
+  { id: "111", permalink: "https://www.instagram.com/reel/AAA/", caption: "Annual day\nmore", timestamp: "2026-12-01T10:00:00+0000" },
+  { id: "222", permalink: "https://www.instagram.com/p/BBB/", caption: "Open house", timestamp: "2026-12-09T10:00:00+0000" },
+];
+const breakdown = (value, pairs) => ({
+  data: [{ total_value: { value, breakdowns: [{ results: pairs.map(([d, v]) => ({ dimension_values: [d], value: v })) }] } }],
+});
+
+test("resolveReportWindows defaults to the last complete Monday-Sunday week and its 28 days", () => {
+  const w = resolveReportWindows(null, NOW);
+  assert.deepEqual([w.week.startDate, w.week.endDate, w.week.complete], ["2026-12-07", "2026-12-13", true]);
+  assert.deepEqual([w.month.startDate, w.month.endDate], ["2026-11-16", "2026-12-13"]);
+  assert.equal(resolveReportWindows("2026-12-15", NOW).week.complete, false);
+  assert.equal(resolveReportWindows("2026-12-25", NOW), null);
+  assert.equal(resolveReportWindows("nonsense", NOW), null);
+});
+
+test("splitPaid takes AD as paid and says null when Meta sent no breakdown", () => {
+  assert.deepEqual(splitPaid(breakdown(1000, [["REEL", 600], ["AD", 400]])), { total: 1000, paid: 400 });
+  assert.deepEqual(splitPaid(breakdown(600, [["REEL", 600]])), { total: 600, paid: 0 });
+  assert.deepEqual(splitPaid({ data: [{ total_value: { value: 50 } }] }), { total: 50, paid: null });
+  assert.deepEqual(splitPaid(null), { total: null, paid: null });
+});
+
+test("splitFollowFlow separates follows from unfollows", () => {
+  assert.deepEqual(splitFollowFlow(breakdown(60, [["FOLLOWER", 46], ["NON_FOLLOWER", 14]])), { followed: 46, unfollowed: 14 });
+  assert.deepEqual(splitFollowFlow(null), { followed: null, unfollowed: null });
+});
+
+test("adToBoost reads dates and drops other branches' ads and ads that never ran", () => {
+  const ad = (over = {}) => ({
+    effective_status: "ACTIVE",
+    created_time: "2026-12-08T09:00:00+0000",
+    updated_time: "2026-12-10T09:00:00+0000",
+    adset: { start_time: "2026-12-08T09:00:00+0000", end_time: "2026-12-11T09:00:00+0000" },
+    creative: { source_instagram_media_id: "111" },
+    ...over,
+  });
+  // Meta leaves a finished ad ACTIVE; its ad set end date says it is over.
+  assert.deepEqual(adToBoost(ad(), POSTS, NOW), {
+    mediaId: "111",
+    permalink: POSTS[0].permalink,
+    startDate: "2026-12-08",
+    endDate: "2026-12-11",
+    running: false,
+  });
+  const open = adToBoost(ad({ adset: { start_time: "2026-11-01T00:00:00+0000" } }), POSTS, NOW);
+  assert.deepEqual([open.startDate, open.endDate, open.running], ["2026-12-08", null, true]);
+  assert.equal(adToBoost(ad({ effective_status: "PAUSED" }), POSTS, NOW).endDate, "2026-12-10");
+  const byLink = adToBoost(ad({ creative: { instagram_permalink_url: "https://www.instagram.com/skillizee/p/BBB/?x=1" } }), POSTS, NOW);
+  assert.equal(byLink.mediaId, "222");
+  assert.equal(adToBoost(ad({ creative: { source_instagram_media_id: "999" } }), POSTS, NOW), null);
+  assert.equal(adToBoost(ad({ effective_status: "DISAPPROVED" }), POSTS, NOW), null);
+});
+
+test("hasActiveBoost accepts both list shapes and ignores finished ads", () => {
+  assert.equal(hasActiveBoost({ boost_ads_list: [{ ad_id: "1", ad_status: "ACTIVE" }] }), true);
+  assert.equal(hasActiveBoost({ boost_ads_list: { data: [{ ad_id: "1" }] } }), true);
+  assert.equal(hasActiveBoost({ boost_ads_list: [{ ad_id: "1", ad_status: "INACTIVE" }] }), false);
+  assert.equal(hasActiveBoost({}), false);
+});
+
+test("mergeBoosts keeps one record per post; ad dates beat days seen", () => {
+  const history = [
+    { date: "2026-12-09", boosts: [{ mediaId: "111" }, { mediaId: "222" }] },
+    { date: "2026-12-10", boosts: [{ mediaId: "222" }] },
+  ];
+  const ads = [{ mediaId: "111", startDate: "2026-12-08", endDate: "2026-12-11", running: false }];
+  const boosts = mergeBoosts({ ads, history, posts: POSTS, today: TODAY });
+  const by = Object.fromEntries(boosts.map((b) => [b.mediaId, b]));
+  assert.equal(boosts.length, 2);
+  assert.deepEqual([by[111].startDate, by[111].endDate, by[111].exactDates, by[111].title], ["2026-12-08", "2026-12-11", true, "Annual day"]);
+  assert.deepEqual([by[222].startDate, by[222].endDate, by[222].exactDates], ["2026-12-09", "2026-12-10", false]);
+  assert.equal(describeBoost(by[111]), "Annual day — 8 Dec 2026 to 11 Dec 2026 https://www.instagram.com/reel/AAA/");
+
+  // Meta's live list can still name an ad that has ended.
+  const [ended] = mergeBoosts({ ads, active: [{ mediaId: "111" }], posts: POSTS, today: TODAY });
+  assert.deepEqual([ended.running, ended.endDate], [false, "2026-12-11"]);
+
+  const [live] = mergeBoosts({ active: [{ mediaId: "222" }], history, posts: [POSTS[1]], today: TODAY }).filter((b) => b.mediaId === "222");
+  assert.deepEqual([live.startDate, live.running, live.endDate], ["2026-12-09", true, null]);
+  assert.match(describeBoost(live), /since 9 Dec 2026 or earlier, still running/);
+});
+
+test("boostOverlaps compares whole days", () => {
+  const b = (startDate, endDate, running = false) => ({ startDate, endDate, running });
+  assert.equal(boostOverlaps(b("2026-12-01", "2026-12-06"), WEEK), false);
+  assert.equal(boostOverlaps(b("2026-12-01", "2026-12-07"), WEEK), true);
+  assert.equal(boostOverlaps(b("2026-12-14", null, true), WEEK), false);
+  assert.equal(boostOverlaps(b("2026-12-01", null, true), WEEK), true);
+});
+
+test("organicInWeek is the lifetime difference, and null without a baseline", () => {
+  const history = [
+    { date: "2026-12-06", posts: { 111: { views: 100, interactions: 10 } } },
+    { date: "2026-12-13", posts: { 111: { views: 350, interactions: 25 }, 222: { views: 80, interactions: 8 } } },
+  ];
+  const boost = (p) => ({ mediaId: p.id, publishedAt: p.timestamp });
+  assert.deepEqual(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY), { views: 250, interactions: 15 });
+  assert.deepEqual(organicInWeek(boost(POSTS[1]), WEEK, history, null, TODAY), { views: 80, interactions: 8 });
+  assert.deepEqual(organicInWeek(boost(POSTS[0]), WEEK, history.slice(1), null, TODAY), { views: null, interactions: null });
+  // Two days after the week, the live number already includes later days.
+  const live = { views: 500, interactions: 50 };
+  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], live, TODAY).views, null);
+  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], live, "2026-12-14").views, 500);
+});
+
+test("excludeBoosted removes paid and organic parts and says what it couldn't remove", () => {
+  const known = [{ organic: { views: 250 } }];
+  assert.deepEqual(excludeBoosted({ total: 5000, paid: 1500 }, known, "views"), { value: 3250, removed: 1750, notes: [] });
+  const unknown = excludeBoosted({ total: 5000, paid: 1500 }, [{ organic: { views: null } }], "views");
+  assert.equal(unknown.value, 3500);
+  assert.match(unknown.notes[0], /organic part of 1 boosted post isn't known/);
+  assert.match(excludeBoosted({ total: 5000, paid: null }, [], "views").notes[0], /may still be included/);
+  assert.equal(excludeBoosted({ total: null, paid: null }, [], "views").value, null);
+});
+
+test("followerChange prefers saved totals, then follows minus unfollows, then the series", () => {
+  const history = [{ date: "2026-12-06", followers: 2000 }, { date: "2026-12-13", followers: 2046 }];
+  const flow = { followed: 60, unfollowed: 20 };
+  const base = { window: WEEK, history: [], flow: null, series: [], currentFollowers: 2050, today: TODAY };
+  assert.equal(followerChange({ ...base, history, flow }).net, 46);
+  assert.equal(followerChange({ ...base, flow }).net, 40);
+  const series = ["07", "08", "09", "10", "11", "12"].map((d) => ({ date: `2026-12-${d}`, value: 5 }));
+  const partial = followerChange({ ...base, series });
+  assert.equal(partial.net, 30);
+  assert.match(partial.note, /6 of 7 days/);
+  assert.equal(followerChange({ ...base, series: series.slice(0, 3) }).net, null);
+});
+
+test("buildTargetReport fills each metric, keeps missing values null and compares targets", () => {
+  const sheetRows = parseTargetDashboardCsv(
+    [
+      ",Brand,Metric,Weekly Target,Monthly Target,3-Month Target,Year-End Target",
+      ",CCIS - Instagram,FOLLOWERS  Growth,100,500,,",
+      ",,Impressions,5k,20k,,",
+      ",CCIS - YouTube,Views,1500,8000-10000,,",
+      ",,Likes,40,150-200,,",
+    ].join("\n")
+  );
+  const ig = {
+    connected: true,
+    followers: { week: { net: 46, pct: 1.664, source: "x" }, month: { net: null, pct: null, source: "no data" } },
+    flow: { week: { followed: 60, unfollowed: 14 }, month: { followed: null, unfollowed: null } },
+    views: { week: { total: 6000, paid: 1000 }, month: { total: 20000, paid: 1000 } },
+    interactions: { week: { total: 1, paid: 0 }, month: { total: 1, paid: 0 } },
+    weekBoosts: [],
+  };
+  const yt = { week: { views: 1000, likes: null, paidViews: 100 }, month: null, reason: "not yet", note: "runs to 2026-12-11" };
+  const [followers, views, ytViews, likes] = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
+
+  assert.equal(followers.weekly.display, "46 (+1.66%)");
+  assert.equal(followers.unfollowers, "Weekly: 14\nMonthly: Not available");
+  assert.equal(views.unfollowers, "");
+  assert.equal(followers.monthly.value, null);
+  assert.equal(followers.sheetBrand, "CCIS - Instagram");
+  // Weekly leaves the boost out; the 28-day number keeps it.
+  assert.deepEqual([views.weekly.value, views.weekly.progress.pct, views.monthly.value, views.removed], [5000, 100, 20000, 1000]);
+  assert.deepEqual([ytViews.weekly.value, ytViews.removed, ytViews.weekly.notes], [900, 100, ["runs to 2026-12-11"]]);
+  assert.deepEqual([likes.weekly.value, likes.weekly.progress.status], [null, "no-data"]);
+});
+
+test("addMissingBranches adds CCWS without targets until the sheet has it", () => {
+  const ccis = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
+  const rows = addMissingBranches(ccis);
+  assert.deepEqual(rows.slice(1).map((r) => r.id), [
+    "ccws__instagram__followers_growth", "ccws__instagram__impressions", "ccws__instagram__engagement",
+    "ccws__youtube__subscribers", "ccws__youtube__views", "ccws__youtube__likes",
+  ]);
+  const [report] = buildTargetReport({ sheetRows: rows.slice(2, 3), brands: { ccws: { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } } });
+  assert.deepEqual([report.targets.weekly, report.weekly.value, report.weekly.progress.status], ["", null, "qualitative"]);
+  const inSheet = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCWS - Instagram,Impressions,5k");
+  assert.equal(addMissingBranches(inSheet).length, 1);
+});
+
+test("the sheet is read through the export endpoint, which keeps cells like 5k", () => {
+  assert.match(getTargetSheetCsvUrl("ID", "7"), /\/d\/ID\/export\?format=csv&gid=7$/);
+});
+
+test("matchAccountForBrandKey finds the account for a sheet brand", () => {
+  const accounts = [{ id: "ccis", name: "CCIS" }, { id: "ccws", name: "CCWS" }, { id: "lata", name: "Lata Ma'am" }];
+  assert.equal(matchAccountForBrandKey("ccis", accounts).id, "ccis");
+  assert.equal(matchAccountForBrandKey("lata-maam", accounts).id, "lata");
+  assert.equal(matchAccountForBrandKey("other", accounts), null);
+  const [row] = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCWS - Instagram,Impressions,5k");
+  assert.equal(row.brandKey, "ccws");
+});

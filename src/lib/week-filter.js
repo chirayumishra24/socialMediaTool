@@ -26,6 +26,17 @@ export function parseUtcDate(isoDate) {
   return new Date(`${isoDate}T00:00:00.000Z`);
 }
 
+/** "3 Sep 2026": can't be misread as month/day. */
+export function formatDay(iso) {
+  if (!isIsoDate(iso)) return "";
+  return new Date(`${iso}T00:00:00.000Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export function formatWeekLabel(startDate, endDate) {
   const s = parseUtcDate(startDate);
   const e = parseUtcDate(endDate);

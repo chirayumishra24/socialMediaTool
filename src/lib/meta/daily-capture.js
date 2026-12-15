@@ -9,7 +9,9 @@
  */
 
 import { graphRequest, getInstagramSyncConfig } from "./instagram";
-import { fetchTotalValueMetric } from "./deep-insights";
+import { fetchAllPostsWithDeepInsights, fetchTotalValueMetric } from "./deep-insights";
+import { getCachedMetaResponse } from "./response-cache";
+import { fetchMediaWithBoosts } from "./target-report-data";
 import { classifyMetaError } from "./meta-errors";
 import { saveDailyHistory } from "./analytics-store";
 import { IG_DAILY_METRICS, utcDayBounds, previousUtcDateKey } from "./history-utils";
@@ -20,6 +22,32 @@ const errorSummary = (err) => {
   const { kind, message } = classifyMetaError(err);
   return { kind, message };
 };
+
+const POSTS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Lifetime organic views and interactions per recent post, and which posts are
+ * boosted right now. Meta keeps no daily numbers per post and no past boosts,
+ * so the weekly target report can only exclude a boosted post from these saves.
+ */
+async function capturePostsAndBoosts(igId, accountId, metricErrors) {
+  const attempt = (key, promise) =>
+    promise.catch((err) => {
+      metricErrors[key] = errorSummary(err);
+      return null;
+    });
+  const cached = await getCachedMetaResponse(accountId, "deep_posts", { ttlMs: POSTS_MAX_AGE_MS });
+  const posts = cached?.data || (await attempt("posts", fetchAllPostsWithDeepInsights(25, accountId)));
+  const media = await attempt("boosts", fetchMediaWithBoosts(igId, accountId));
+  return {
+    ...(Array.isArray(posts) && {
+      posts: Object.fromEntries(
+        posts.map((p) => [p.id, { views: p.measured?.views ?? null, interactions: p.measured?.interactions ?? null }])
+      ),
+    }),
+    ...(media?.boostsReadable && { boosts: media.active.map((p) => ({ mediaId: p.id, permalink: p.permalink || "" })) }),
+  };
+}
 
 /** Capture and save one day of Instagram account metrics. */
 export async function captureInstagramDay(accountId, dateKey, now = new Date()) {
@@ -57,6 +85,7 @@ export async function captureInstagramDay(accountId, dateKey, now = new Date()) 
   if (profile) {
     record.followers = typeof profile.followers_count === "number" ? profile.followers_count : null;
     record.mediaCount = typeof profile.media_count === "number" ? profile.media_count : null;
+    Object.assign(record, await capturePostsAndBoosts(igId, accountId, metricErrors));
   }
 
   const allFailed = values.every((v) => v == null) && !profile;

@@ -662,6 +662,7 @@ export async function fetchAllPostsWithDeepInsights(limit = 50, accountId) {
         reach: pickMeasured(insights, "reach"),
         saves: pickMeasured(insights, "saved", "saves"),
         shares: pickMeasured(insights, "shares"),
+        interactions: pickMeasured(insights, "total_interactions"),
       },
     };
   });

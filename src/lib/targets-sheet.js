@@ -1,19 +1,24 @@
 /**
  * Google Sheet Target Dashboard Alignment & Progress Evaluator.
  *
- * Reads the SME's Target Dashboard tab from Google Sheets (`gviz/tq?tqx=out:csv`)
+ * Reads the SME's Target Dashboard tab from Google Sheets (CSV export of one tab)
  * and normalizes weekly, monthly, 3-month, and year-end targets per Brand & Platform
  * (CCIS, SkilliZee, and upcoming brands like Lata Ma'am).
  */
 
 export const DEFAULT_TARGET_SHEET_ID = "16GwaJyfdHChIDUo45hpQIL3Q4eY4mJCutSdr-_6pXsY";
-export const DEFAULT_TARGET_SHEET_TAB = "Target Dashboard";
+export const DEFAULT_TARGET_SHEET_GID = "112167283"; // the "Target Dashboard" tab
 
+/**
+ * The `export` endpoint, not `gviz/tq`: gviz gives each column one type and
+ * silently blanks cells that don't fit, so "5k" in a mostly numeric column
+ * came back empty.
+ */
 export function getTargetSheetCsvUrl(
   sheetId = process.env.SME_TARGET_SHEET_ID || DEFAULT_TARGET_SHEET_ID,
-  tabName = process.env.SME_TARGET_SHEET_TAB || DEFAULT_TARGET_SHEET_TAB
+  gid = process.env.SME_TARGET_SHEET_GID || DEFAULT_TARGET_SHEET_GID
 ) {
-  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tabName)}`;
+  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv&gid=${encodeURIComponent(gid)}`;
 }
 
 export function getTargetSheetEditUrl(
@@ -107,7 +112,10 @@ function normalizeBrandIdentity(brandCell) {
 
   let brandKey = "other";
   let brandLabel = clean.split(/[-–]/)[0]?.trim() || clean;
-  if (lower.includes("ccis")) {
+  if (lower.includes("ccws")) {
+    brandKey = "ccws";
+    brandLabel = "CCWS";
+  } else if (lower.includes("ccis")) {
     brandKey = "ccis";
     brandLabel = "CCIS";
   } else if (lower.includes("skillizee") || lower.includes("skilli")) {
@@ -249,6 +257,20 @@ export function evaluateTargetProgress(actual, targetSpec) {
   };
 }
 
+/** The tool account a sheet brand refers to, or null. */
+export function matchAccountForBrandKey(brandKey, accounts) {
+  const exact = accounts.find((a) => a.id === brandKey);
+  if (exact) return exact;
+  if (brandKey === "lata-maam") {
+    return accounts.find((a) => /lata/i.test(a.id) || /lata/i.test(a.name)) || null;
+  }
+  return (
+    accounts.find(
+      (a) => a.id.includes(brandKey) || a.name.toLowerCase().includes(brandKey)
+    ) || null
+  );
+}
+
 export async function fetchTargetSheetRows() {
   const url = getTargetSheetCsvUrl();
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
@@ -257,4 +279,37 @@ export async function fetchTargetSheetRows() {
   }
   const csv = await res.text();
   return parseTargetDashboardCsv(csv);
+}
+
+const SHEET_CACHE_TTL_MS = 10 * 60 * 1000;
+const sheetMemCache =
+  globalThis.__skzTargetSheetCache ||
+  (globalThis.__skzTargetSheetCache = { rows: null, fetchedAt: null, fetchedAtMs: 0, inFlight: null });
+
+/** Sheet rows, cached in memory for 10 minutes. */
+export async function loadTargetSheetCached(forceRefresh) {
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    sheetMemCache.rows &&
+    now - sheetMemCache.fetchedAtMs < SHEET_CACHE_TTL_MS
+  ) {
+    return { rows: sheetMemCache.rows, fetchedAt: sheetMemCache.fetchedAt };
+  }
+  if (!forceRefresh && sheetMemCache.inFlight) {
+    return sheetMemCache.inFlight;
+  }
+  sheetMemCache.inFlight = (async () => {
+    const rows = await fetchTargetSheetRows();
+    const fetchedAt = new Date().toISOString();
+    sheetMemCache.rows = rows;
+    sheetMemCache.fetchedAt = fetchedAt;
+    sheetMemCache.fetchedAtMs = Date.now();
+    return { rows, fetchedAt };
+  })();
+  try {
+    return await sheetMemCache.inFlight;
+  } finally {
+    sheetMemCache.inFlight = null;
+  }
 }

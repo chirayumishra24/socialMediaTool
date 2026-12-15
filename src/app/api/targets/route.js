@@ -3,9 +3,10 @@ import { requireSession } from "@/lib/auth/session";
 import { canAccessAccount } from "@/lib/auth/core";
 import { listPublicAccounts } from "@/lib/meta/account-store";
 import {
-  fetchTargetSheetRows,
+  loadTargetSheetCached,
   evaluateTargetProgress,
   getTargetSheetEditUrl,
+  matchAccountForBrandKey,
 } from "@/lib/targets-sheet";
 import { fetchDashboardOverview } from "@/lib/meta/deep-insights";
 import { fetchYouTubeChannelAnalytics } from "@/lib/youtube-analytics";
@@ -18,51 +19,6 @@ import {
 } from "@/lib/meta/response-cache";
 
 export const dynamic = "force-dynamic";
-
-const SHEET_CACHE_TTL_MS = 10 * 60 * 1000;
-const sheetMemCache =
-  globalThis.__skzTargetSheetCache ||
-  (globalThis.__skzTargetSheetCache = { rows: null, fetchedAt: null, fetchedAtMs: 0, inFlight: null });
-
-async function loadTargetSheetCached(forceRefresh) {
-  const now = Date.now();
-  if (
-    !forceRefresh &&
-    sheetMemCache.rows &&
-    now - sheetMemCache.fetchedAtMs < SHEET_CACHE_TTL_MS
-  ) {
-    return { rows: sheetMemCache.rows, fetchedAt: sheetMemCache.fetchedAt };
-  }
-  if (!forceRefresh && sheetMemCache.inFlight) {
-    return sheetMemCache.inFlight;
-  }
-  sheetMemCache.inFlight = (async () => {
-    const rows = await fetchTargetSheetRows();
-    const fetchedAt = new Date().toISOString();
-    sheetMemCache.rows = rows;
-    sheetMemCache.fetchedAt = fetchedAt;
-    sheetMemCache.fetchedAtMs = Date.now();
-    return { rows, fetchedAt };
-  })();
-  try {
-    return await sheetMemCache.inFlight;
-  } finally {
-    sheetMemCache.inFlight = null;
-  }
-}
-
-function matchAccountForBrandKey(brandKey, accounts) {
-  const exact = accounts.find((a) => a.id === brandKey);
-  if (exact) return exact;
-  if (brandKey === "lata-maam") {
-    return accounts.find((a) => /lata/i.test(a.id) || /lata/i.test(a.name)) || null;
-  }
-  return (
-    accounts.find(
-      (a) => a.id.includes(brandKey) || a.name.toLowerCase().includes(brandKey)
-    ) || null
-  );
-}
 
 function sumRecentYouTubeWindow(v3, days) {
   const videos = Array.isArray(v3?.recentVideos) ? v3.recentVideos : [];

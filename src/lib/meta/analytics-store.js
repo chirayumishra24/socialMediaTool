@@ -24,7 +24,7 @@ const SNAPSHOT_LOOKBACK_DAYS = 120;
 
 let firestoreDb = null;
 
-async function getFirestore() {
+export async function getFirestore() {
   if (firestoreDb) return firestoreDb;
 
   try {

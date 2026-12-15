@@ -1,0 +1,346 @@
+/**
+ * Fetches what `buildTargetReport` needs for the /report page, shared report
+ * links and the Target Dashboard sheet sync.
+ *
+ * Read-only against Meta and YouTube. About 12 Graph calls per account, cached
+ * per account and week; callers that didn't ask for a refresh reuse the cache.
+ */
+import { graphRequest, getInstagramSyncConfig } from "./instagram";
+import { fetchDeepPostInsights } from "./deep-insights";
+import { classifyMetaError } from "./meta-errors";
+import { getDailyHistory } from "./analytics-store";
+import { getCachedMetaResponse, setCachedMetaResponse } from "./response-cache";
+import { ensureAccountsLoaded, listPublicAccounts } from "./account-store";
+import { fetchYouTubeAnalyticsV2 } from "../youtube/youtube-analytics-v2";
+import { toIsoDate } from "../week-filter";
+import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
+import {
+  addDays,
+  addMissingBranches,
+  adToBoost,
+  boostDates,
+  boostOverlaps,
+  buildTargetReport,
+  followerChange,
+  hasActiveBoost,
+  mergeBoosts,
+  organicInWeek,
+  splitFollowFlow,
+  splitPaid,
+} from "../target-report";
+
+const DAY_MS = 86400 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+// A result with a failed call in it is retried sooner than a good one.
+const PARTIAL_TTL_MS = 10 * 60 * 1000;
+const MAX_AD_ACCOUNTS = 5;
+
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const seconds = (iso) => Math.floor(Date.parse(`${iso}T00:00:00.000Z`) / 1000);
+
+/** The account's recent posts, each with its live boosts when Meta allows it. */
+export async function fetchMediaWithBoosts(igId, accountId) {
+  const fields = "id,caption,permalink,timestamp,media_type,media_product_type";
+  const get = (f) => graphRequest(`/${igId}/media`, { fields: f, limit: 100 }, accountId);
+  try {
+    const res = await get(`${fields},boost_ads_list`);
+    const posts = res?.data || [];
+    return { posts, active: posts.filter(hasActiveBoost), boostsReadable: true };
+  } catch (err) {
+    // Only retry when the boost field is what Meta refused.
+    if (!["permission", "unsupported"].includes(classifyMetaError(err).kind)) throw err;
+    const res = await get(fields);
+    return { posts: res?.data || [], active: [], boostsReadable: false };
+  }
+}
+
+/** Ads promoting this account's posts. Needs `ads_read` on the token. */
+async function fetchBoostAds(posts, accountId, now) {
+  try {
+    const accounts = await graphRequest("/me/adaccounts", { fields: "account_id", limit: MAX_AD_ACCOUNTS }, accountId);
+    const ids = (accounts?.data || []).map((a) => a.account_id).filter(Boolean);
+    if (!ids.length) return { ads: [], readable: false };
+    const pages = await Promise.all(
+      ids.map((id) =>
+        graphRequest(
+          `/act_${id}/ads`,
+          {
+            fields:
+              "id,effective_status,created_time,updated_time,adset{start_time,end_time},creative{source_instagram_media_id,effective_instagram_media_id,instagram_permalink_url}",
+            limit: 200,
+          },
+          accountId
+        )
+      )
+    );
+    return { ads: pages.flatMap((p) => p?.data || []).map((ad) => adToBoost(ad, posts, now)).filter(Boolean), readable: true };
+  } catch {
+    return { ads: [], readable: false };
+  }
+}
+
+async function fetchInstagramData(accountId, { week, month }, now) {
+  const config = await getInstagramSyncConfig(accountId);
+  if (!config.ready) return { ig: { connected: false, reason: "Instagram isn't connected" }, boosts: [], partial: false };
+
+  const igId = config.instagramAccountId;
+  const today = toIsoDate(now);
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const errors = {};
+  const attempt = (key, promise) =>
+    promise.catch((err) => {
+      errors[key] ||= classifyMetaError(err).message;
+      return null;
+    });
+  const insight = (metric, w, breakdown) =>
+    graphRequest(
+      `/${igId}/insights`,
+      {
+        metric,
+        period: "day",
+        metric_type: "total_value",
+        breakdown,
+        since: seconds(w.startDate),
+        until: Math.min(seconds(w.endDate) + 86400, nowSec),
+      },
+      accountId
+    );
+  // If Meta won't split out ads, still take the total: the report says so.
+  const split = (key, metric, w) =>
+    attempt(
+      key,
+      insight(metric, w, "media_product_type").catch((err) => {
+        if (classifyMetaError(err).kind !== "unsupported") throw err;
+        return insight(metric, w);
+      })
+    ).then(splitPaid);
+  const flow = (w) => attempt("flow", insight("follows_and_unfollows", w, "follow_type")).then(splitFollowFlow);
+
+  const [viewsWeek, viewsMonth, interactionsWeek, interactionsMonth, flowWeek, flowMonth] = await Promise.all([
+    split("views", "views", week),
+    split("views", "views", month),
+    split("interactions", "total_interactions", week),
+    split("interactions", "total_interactions", month),
+    flow(week),
+    flow(month),
+  ]);
+
+  const historyDays = Math.round((Date.parse(today) - Date.parse(month.startDate)) / DAY_MS) + 2;
+  // Meta only returns follower_count for about the last 30 days.
+  const seriesStart = Math.max(seconds(month.startDate), nowSec - 29 * 86400);
+  const [profile, seriesRes, media, history] = await Promise.all([
+    attempt("profile", graphRequest(`/${igId}`, { fields: "followers_count" }, accountId)),
+    seriesStart < nowSec
+      ? attempt("series", graphRequest(`/${igId}/insights`, { metric: "follower_count", period: "day", since: seriesStart, until: nowSec }, accountId))
+      : null,
+    attempt("media", fetchMediaWithBoosts(igId, accountId)),
+    getDailyHistory("instagram", accountId, historyDays).catch(() => []),
+  ]);
+  const posts = media?.posts || [];
+  const { ads, readable: adsReadable } = await fetchBoostAds(posts, accountId, now);
+
+  // `end_time` closes the day it reports, so the day itself is 24 h earlier.
+  const series = (seriesRes?.data?.[0]?.values || [])
+    .filter((v) => v.end_time)
+    .map((v) => ({ date: toIsoDate(new Date(Date.parse(v.end_time) - DAY_MS)), value: num(v.value) }));
+  const currentFollowers = num(profile?.followers_count);
+  const followers = (w, f) => followerChange({ window: w, history, flow: f, series, currentFollowers, today });
+
+  // The newest report also lists boosts that started after its last day.
+  const shownUntil = addDays(week.endDate, 7) >= today ? today : month.endDate;
+  const boosts = mergeBoosts({
+    ads,
+    active: (media?.active || []).map((p) => ({ mediaId: p.id, permalink: p.permalink })),
+    history,
+    posts,
+    today,
+  }).filter((b) => boostOverlaps(b, { startDate: month.startDate, endDate: shownUntil }));
+  const weekBoosts = boosts.filter((b) => boostOverlaps(b, week));
+  const useLive = today <= addDays(week.endDate, 1);
+  for (const boost of weekBoosts) {
+    boost.inWeek = true;
+    let live = null;
+    if (useLive && boost.mediaId) {
+      const post = posts.find((p) => String(p.id) === boost.mediaId);
+      const raw = await fetchDeepPostInsights(boost.mediaId, post?.media_type, post?.media_product_type, accountId);
+      live = { views: num(raw.views), interactions: num(raw.total_interactions) };
+    }
+    boost.organic = organicInWeek(boost, week, history, live, today);
+  }
+
+  const warnings = [];
+  const paid = (viewsWeek.paid || 0) + (interactionsWeek.paid || 0);
+  if (paid > 0 && !weekBoosts.length) {
+    warnings.push(
+      "Meta reports ad activity this week, but the boosted post couldn't be identified. The ad part is removed; the post's own organic numbers are still included."
+    );
+  }
+  if (!adsReadable) {
+    warnings.push(
+      media?.boostsReadable
+        ? "Boosts are only known from the days this tool saw them running. Reconnect Meta with the ads_read permission to get exact dates and past boosts."
+        : "Boosted posts can't be read with the current Meta token. Reconnect Meta with the ads_read permission."
+    );
+  }
+
+  return {
+    ig: {
+      connected: true,
+      reason: null,
+      followers: { week: followers(week, flowWeek), month: followers(month, flowMonth) },
+      flow: { week: flowWeek, month: flowMonth, reason: errors.flow || null },
+      views: { week: viewsWeek, month: viewsMonth, reason: errors.views || null },
+      interactions: { week: interactionsWeek, month: interactionsMonth, reason: errors.interactions || null },
+      weekBoosts,
+    },
+    boosts,
+    warnings,
+    partial: Object.keys(errors).length > 0,
+  };
+}
+
+/** Change in a running total between the day before a window and its last day. */
+function totalChange(history, window, key) {
+  const on = (date) => num(history.find((h) => h.date === date)?.[key]);
+  const before = on(addDays(window.startDate, -1));
+  const after = on(window.endDate);
+  return before == null || after == null ? null : after - before;
+}
+
+async function fetchYouTubeData(accountId, { week, month }, now) {
+  const load = (w) =>
+    fetchYouTubeAnalyticsV2(accountId, { startDate: w.startDate, endDate: w.endDate }).catch((err) => ({
+      connected: true,
+      error: err.message,
+    }));
+  const [w, m] = await Promise.all([load(week), load(month)]);
+
+  if (w.connected) {
+    const shape = (r) => {
+      const t = r.overview?.daysCount ? r.overview.totals : null;
+      const ads = (r.trafficSources || []).find((s) => s.source === "ADVERTISING");
+      return t && { subscribers: t.netSubscribers, views: t.views, likes: t.likes, lost: t.subsLost, paidViews: num(ads?.views) };
+    };
+    const lastDay = w.overview?.dailySeries?.at(-1)?.date || null;
+    return {
+      yt: {
+        week: shape(w),
+        month: shape(m),
+        reason: w.error ? "YouTube Studio returned an error" : "YouTube hasn't published data for these dates yet",
+        source: "YouTube Studio",
+        note: lastDay && lastDay < week.endDate ? `YouTube data so far runs to ${lastDay}` : null,
+      },
+      partial: Boolean(w.error || m.error),
+    };
+  }
+
+  // Without Studio access only the public totals are known, from daily saves.
+  const days = Math.round((now.getTime() - Date.parse(month.startDate)) / DAY_MS) + 2;
+  const history = await getDailyHistory("youtube", accountId, days).catch(() => []);
+  const shape = (win) => ({
+    subscribers: totalChange(history, win, "subscribers"),
+    views: totalChange(history, win, "totalViews"),
+    likes: null,
+    lost: null,
+    paidViews: null,
+  });
+  return {
+    yt: {
+      week: shape(week),
+      month: shape(month),
+      reason: "YouTube Studio isn't connected for this account",
+      source: "Daily channel totals",
+      note: "From public channel totals; promoted views can't be separated",
+    },
+    partial: false,
+  };
+}
+
+const inFlight = new Map();
+
+async function loadAccountData(accountId, windows, { force, maxAgeMs, now }) {
+  const key = `target_report_${windows.week.startDate}`;
+  if (!force) {
+    const hit = await getCachedMetaResponse(accountId, key, { ttlMs: maxAgeMs });
+    if (hit?.data && (!hit.data.partial || Date.now() - Date.parse(hit.fetchedAt) < PARTIAL_TTL_MS)) return hit.data;
+  }
+  const flightKey = `${accountId}:${key}`;
+  if (inFlight.has(flightKey)) return inFlight.get(flightKey);
+
+  const task = (async () => {
+    const [meta, youtube] = await Promise.all([fetchInstagramData(accountId, windows, now), fetchYouTubeData(accountId, windows, now)]);
+    const data = {
+      ig: meta.ig,
+      yt: youtube.yt,
+      boosts: meta.boosts,
+      warnings: meta.warnings || [],
+      partial: meta.partial || youtube.partial,
+      fetchedAt: now.toISOString(),
+    };
+    await setCachedMetaResponse(accountId, key, data);
+    return data;
+  })().finally(() => inFlight.delete(flightKey));
+  inFlight.set(flightKey, task);
+  return task;
+}
+
+/** Every row the report covers: the Target Dashboard tab's, then CCWS. */
+async function loadReportRows(force) {
+  return addMissingBranches((await loadTargetSheetCached(force)).rows);
+}
+
+function brandsOf(sheetRows) {
+  const brands = new Map();
+  for (const row of sheetRows) if (!brands.has(row.brandKey)) brands.set(row.brandKey, row.brandLabel);
+  return [...brands].map(([brandKey, label]) => ({ brandKey, label }));
+}
+
+/** Branches a report or a shared link can include. */
+export async function listReportBrands() {
+  return brandsOf(await loadReportRows(false));
+}
+
+/**
+ * The whole report for one week.
+ * @param {object} windows  from resolveReportWindows
+ * @param {object} options
+ * @param {(brandKey: string, account: object|null) => boolean} [options.include]
+ * @param {boolean} [options.force]   skip the cache
+ * @param {number} [options.maxAgeMs] oldest cached data to accept
+ */
+export async function loadTargetReport(
+  windows,
+  { include = () => true, force = false, maxAgeMs = CACHE_TTL_MS, now = new Date() } = {}
+) {
+  await ensureAccountsLoaded();
+  const [sheetRows, accounts] = await Promise.all([loadReportRows(force), listPublicAccounts()]);
+  const shown = brandsOf(sheetRows)
+    .map((b) => ({ ...b, account: matchAccountForBrandKey(b.brandKey, accounts) }))
+    .filter((b) => include(b.brandKey, b.account));
+
+  const loaded = await Promise.all(
+    shown.map(async (b) => {
+      if (!b.account) return [b.brandKey, { ig: null, yt: null, boosts: [], warnings: [] }];
+      const data = await loadAccountData(b.account.id, windows, { force, maxAgeMs, now }).catch((err) => {
+        console.error(`[Target Report] [${b.account.id}]`, err);
+        const reason = "Data couldn't be loaded";
+        return { ig: { connected: false, reason }, yt: { week: null, month: null, reason }, boosts: [], warnings: [] };
+      });
+      return [b.brandKey, data];
+    })
+  );
+  const brands = Object.fromEntries(loaded);
+  const label = ({ brandKey, label: brandLabel }) => ({ brandKey, brandLabel });
+
+  return {
+    week: windows.week,
+    month: windows.month,
+    brands: shown.map((b) => ({ brandKey: b.brandKey, label: b.label })),
+    rows: buildTargetReport({ sheetRows, brands }),
+    boosts: shown.flatMap((b) => brands[b.brandKey].boosts.map((boost) => ({ ...label(b), ...boost, dates: boostDates(boost) }))),
+    warnings: shown.flatMap((b) => brands[b.brandKey].warnings.map((message) => ({ ...label(b), message }))),
+    sheetUrl: getTargetSheetEditUrl(),
+    // The oldest branch decides how fresh the page may claim to be.
+    fetchedAt: loaded.map(([, d]) => d.fetchedAt).filter(Boolean).sort()[0] || now.toISOString(),
+  };
+}

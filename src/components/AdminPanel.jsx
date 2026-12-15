@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle, Building2, Target, Key, Globe, Link2, Video, Camera } from "lucide-react";
+import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users, Lock, Mail, User, AlertTriangle, Building2, Target, Key, Globe, Link2, Video, Camera, Share2 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import ConnectionReport from "./ConnectionReport";
+import ReportShares from "./ReportShares";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { useAccount } from "@/lib/AccountContext";
 
@@ -16,10 +17,10 @@ const COLOR_PRESET_OPTIONS = [
   { id: "sky", label: "Sky", dot: "bg-sky-600" },
 ];
 
-export default function AdminPanel() {
+export default function AdminPanel({ defaultSection = "users" }) {
   const toast = useToast();
   const { accounts: contextAccounts, refreshAccounts } = useAccount();
-  const [activeSection, setActiveSection] = useState("users");
+  const [activeSection, setActiveSection] = useState(defaultSection);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -392,6 +393,7 @@ export default function AdminPanel() {
         {[
           { id: "users", label: "Users & Analytics Roles", icon: Users },
           { id: "accounts", label: "Dynamic Accounts & Meta Setup", icon: Building2 },
+          { id: "reports", label: "Share Reports", icon: Share2 },
           { id: "kra", label: "KRA & KPI Readiness", icon: Target },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1008,6 +1010,8 @@ export default function AdminPanel() {
         </div>
       </div>
       )}
+
+      {activeSection === "reports" && <ReportShares />}
 
       {activeSection === "kra" && (
       <div className="bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-8 space-y-6">

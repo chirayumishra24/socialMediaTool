@@ -145,7 +145,7 @@ const TAB_BREADCRUMBS = {
   admin: { group: "System", page: "Administrator Portal", desc: "User management and system configuration" },
 };
 
-function AppContent({ defaultTab = "dashboard" }) {
+function AppContent({ defaultTab = "dashboard", defaultAdminSection }) {
   const {
     user,
     loading,
@@ -1094,7 +1094,7 @@ function AppContent({ defaultTab = "dashboard" }) {
             {activeTab === "campaign-hub" && allowedTabs.has("campaign-hub") && <CampaignHub />}
             {activeTab === "instagram-analyzer" && allowedTabs.has("instagram-analyzer") && <InstagramAnalyzer />}
             {activeTab === "settings" && allowedTabs.has("settings") && <MetaConnect />}
-            {activeTab === "admin" && isSuperAdmin && <AdminPanel />}
+            {activeTab === "admin" && isSuperAdmin && <AdminPanel defaultSection={defaultAdminSection} />}
           </div>
         </main>
       </div>
@@ -1229,12 +1229,12 @@ function SocialIcon({ color, icon: Icon, label, onClick, size = "md" }) {
   );
 }
 
-export default function App({ defaultTab = "dashboard" }) {
+export default function App({ defaultTab = "dashboard", defaultAdminSection }) {
   return (
     <AuthProvider>
       <AccountProvider>
         <ToastProvider>
-          <AppContent defaultTab={defaultTab} />
+          <AppContent defaultTab={defaultTab} defaultAdminSection={defaultAdminSection} />
         </ToastProvider>
       </AccountProvider>
     </AuthProvider>

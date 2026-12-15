@@ -33,7 +33,8 @@ export async function GET(request) {
 
     const days = Math.min(Math.max(Number(searchParams.get("days")) || 90, 1), 365);
     const records = await getDailyHistory(platform, accountId, days);
-    const series = buildHistorySeries(records, TOTAL_KEYS[platform]);
+    // Per-post saves are only for the target report and would bloat the reply.
+    const series = buildHistorySeries(records, TOTAL_KEYS[platform]).map((day) => ({ ...day, posts: undefined, boosts: undefined }));
 
     return NextResponse.json({ ok: true, accountId, platform, days, series });
   } catch (error) {
