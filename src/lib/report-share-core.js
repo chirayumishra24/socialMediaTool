@@ -96,7 +96,7 @@ export function toSharedReport(report, share) {
         removed: r.removed,
         part: Boolean(r.part),
         // When a number is missing, the reason can describe our setup.
-        notes: r.weekly.value == null ? [] : r.weekly.notes,
+        notes: [r.weekly, r.monthly].flatMap((c) => (c.value == null ? [] : c.notes)),
       })),
     boosts: share.platforms.includes("instagram")
       ? report.boosts.filter(allowed).map((b) => ({
@@ -106,6 +106,9 @@ export function toSharedReport(report, share) {
           dates: b.dates,
         }))
       : [],
+    boosted: (report.boosted || [])
+      .filter((b) => allowed(b) && share.platforms.includes(b.platform))
+      .map(({ brandKey, platform, views, likes }) => ({ brandKey, platform, views, likes })),
     posts: (report.posts || [])
       .filter((p) => allowed(p) && share.platforms.includes(p.platform))
       .map((p) => ({

@@ -4,12 +4,11 @@
  * Pure: takes what the Meta and YouTube fetchers returned and works out each
  * row of the matrix. Rules the team asked for:
  *   - the weekly column covers one Monday–Sunday week;
- *   - weekly numbers exclude boosted posts (paid delivery, and the boosted
- *     post's own organic numbers for that week);
+ *   - numbers exclude boosted posts (paid delivery, and the boosted post's own
+ *     organic numbers for those dates); what was left out is shown apart;
  *   - unfollowers are reported beside follower growth;
  *   - engagement is also split into likes, comments, saves and shares;
  *   - each block also counts the posts published, by format.
- * The 28-day column is Meta's full total, boosted posts included.
  *
  * Nothing is estimated: a value that could not be measured is null with a
  * reason, never 0.
@@ -185,12 +184,12 @@ export function boostOverlaps(boost, { startDate, endDate }) {
 export const ORGANIC_KEYS = ["views", "interactions", "likes", "comments", "saves", "shares"];
 
 /**
- * A boosted post's own organic numbers inside the week. Meta
+ * A boosted post's own organic numbers inside a window, the week or 28 days. Meta
  * only gives lifetime numbers per post, so this is lifetime at the week's end
  * minus lifetime the day before it started, both from daily snapshots. A post
  * published inside the week started from zero.
  */
-export function organicInWeek(boost, week, history, livePost, today) {
+export function organicInWindow(boost, week, history, livePost, today) {
   const byDate = new Map(history.map((h) => [h.date, h.posts || {}]));
   const at = (date) => byDate.get(date)?.[boost.mediaId] || null;
   const published = boost.publishedAt ? toIsoDate(boost.publishedAt) : null;
@@ -265,7 +264,7 @@ export function excludeBoosted(split, boosts, key) {
   const unknown = boosts.filter((b) => num(b.organic?.[key]) == null).length;
   if (unknown) {
     notes.push(
-      `Ad activity removed, but the organic part of ${unknown} boosted post${unknown === 1 ? "" : "s"} isn't known for this week`
+      `Ad activity removed, but the organic part of ${unknown} boosted post${unknown === 1 ? "" : "s"} isn't known for these dates`
     );
   }
   const removed = (split.paid ?? 0) + organic;
@@ -371,6 +370,8 @@ function sharesAndReposts(w) {
   return { total: shares.total + reposts.total, paid: shares.paid == null || reposts.paid == null ? null : shares.paid + reposts.paid };
 }
 
+const monthlyCell = ({ value, notes }) => ({ value, display: value, notes: notes.map((n) => `Monthly: ${n}`) });
+
 function engagementPartCells(key, ig) {
   const missing = igMissing(ig);
   if (missing) return missing;
@@ -381,11 +382,12 @@ function engagementPartCells(key, ig) {
     if (num(ig.parts?.week?.reposts?.total) == null) notes.push("Meta returned no reposts, so this counts shares only");
     else if (ig.weekBoosts.length && ig.parts.week.reposts.total > 0) notes.push("Unpaid reposts of boosted posts can't be told apart, so they stay in");
   }
-  const monthly = num(pick(ig.parts?.month)?.total);
+  const monthly = excludeBoosted(pick(ig.parts?.month), ig.monthBoosts, key === "shares_reposts" ? "shares" : key);
   return {
     weekly: { value: weekly.value, display: weekly.value, notes },
-    monthly: { value: monthly, display: monthly, notes: [] },
+    monthly: monthlyCell(monthly),
     removed: weekly.removed,
+    removedMonth: monthly.removed,
     source: "Meta account totals",
   };
 }
@@ -403,6 +405,7 @@ function contentCells(format, content, missing) {
     notes: content?.month && num(content.month[format]) == null ? [content.monthNote] : [],
   };
 }
+
 function instagramCells(row, ig) {
   const missing = igMissing(ig);
   if (missing) return missing;
@@ -423,15 +426,16 @@ function instagramCells(row, ig) {
   if (!key) return { weekly: none("This metric isn't mapped to Instagram data"), monthly: none("") };
 
   const weekly = excludeBoosted(ig[key].week, ig.weekBoosts, key);
-  const monthly = num(ig[key].month?.total);
+  const monthly = excludeBoosted(ig[key].month, ig.monthBoosts, key);
   return {
     weekly: {
       value: weekly.value,
       display: weekly.value,
       notes: weekly.value == null ? [ig[key].reason || "Meta returned no data"] : weekly.notes,
     },
-    monthly: { value: monthly, display: monthly, notes: [] },
+    monthly: monthlyCell(monthly),
     removed: weekly.removed,
+    removedMonth: monthly.removed,
     source: key === "views" ? "Meta account views" : "Meta account interactions",
   };
 }
@@ -439,21 +443,19 @@ function instagramCells(row, ig) {
 function youtubeCells(row, yt) {
   if (!yt) return { weekly: none("No account is set up for this brand"), monthly: none("") };
   const pick = (w) => num(w?.[row.metricKey]);
+  const paid = (w) => (row.metricKey === "views" ? num(w?.paidViews) : null);
   const cell = (w, fallback) => {
-    const value = pick(w);
+    const total = pick(w);
+    const value = total == null || !paid(w) ? total : Math.max(0, total - paid(w));
     return { value, display: value, notes: value == null ? [fallback] : [] };
   };
   const weekly = cell(yt.week, yt.reason || "YouTube returned no data for these dates");
-  const paid = row.metricKey === "views" ? num(yt.week?.paidViews) : null;
-  if (weekly.value != null && paid) {
-    weekly.value = Math.max(0, weekly.value - paid);
-    weekly.display = weekly.value;
-  }
   if (weekly.value != null && yt.note) weekly.notes.push(yt.note);
   return {
     weekly,
     monthly: cell(yt.month, ""),
-    removed: paid,
+    removed: paid(yt.week),
+    removedMonth: paid(yt.month),
     unfollowersWeek: row.metricKey === "subscribers" ? num(yt.week?.lost) : undefined,
     unfollowersMonth: row.metricKey === "subscribers" ? num(yt.month?.lost) : undefined,
     source: yt.source,
@@ -467,10 +469,6 @@ function unfollowersText(metricKey, week, month) {
   return `Weekly: ${week ?? "Not available"}\nMonthly: ${month ?? "Not available"}`;
 }
 
-/**
- * @param {object[]} sheetRows  parsed Target Dashboard rows
- * @param {Record<string, { ig: object|null, yt: object|null }>} brands  by brandKey
- */
 /** Achieved minus the target to reach; null without a number on both sides. */
 export function targetDifference(actual, target) {
   return num(actual) == null || num(target?.min) == null ? null : actual - target.min;
@@ -504,8 +502,10 @@ function toReportRow(row, c) {
     unfollowersMonth: c.unfollowersMonth ?? null,
     unfollowers: unfollowersText(row.metricKey, c.unfollowersWeek, c.unfollowersMonth),
     removed: c.removed ?? null,
+    removedMonth: c.removedMonth ?? null,
     source: c.source || null,
-    notes: [...c.weekly.notes, ...(c.extraNotes || []), ...(c.notes || [])].filter(Boolean),
+    // A missing monthly number has the weekly one's reason.
+    notes: [...c.weekly.notes, ...(c.monthly.value == null ? [] : c.monthly.notes), ...(c.extraNotes || []), ...(c.notes || [])].filter(Boolean),
     ...(row.extra && { extra: true }),
     ...(row.part && { part: true }),
   };
@@ -560,6 +560,30 @@ export function buildTargetReport({ sheetRows, brands }) {
     }
     return out;
   });
+}
+
+// YouTube doesn't say which likes came from ads, so it has views only.
+const BOOSTED_ROWS = { "instagram:impressions": "views", "instagram:likes": "likes", "youtube:views": "views" };
+
+/** Views and likes left out of each block because they came from boosts. */
+export function boostedTotals(rows) {
+  const blocks = new Map();
+  for (const row of rows) {
+    const name = BOOSTED_ROWS[`${row.platform}:${row.metricKey}`];
+    if (!name) continue;
+    const key = `${row.brandKey}:${row.platform}`;
+    const block = blocks.get(key) || { brandKey: row.brandKey, platform: row.platform };
+    blocks.set(key, { ...block, [name]: { weekly: row.removed, monthly: row.removedMonth } });
+  }
+  // Nothing boosted, or nothing known: no numbers to show.
+  return [...blocks.values()].filter((b) => [b.views, b.likes].some((v) => v?.weekly || v?.monthly));
+}
+
+/** The same numbers as lines for the sheet's Boosted post cell. */
+export function describeBoostedTotals(totals) {
+  return [["views", totals?.views], ["likes", totals?.likes]]
+    .filter(([, v]) => v)
+    .map(([name, v]) => `Boosted ${name}: weekly ${v.weekly ?? "not available"}, monthly ${v.monthly ?? "not available"}`);
 }
 
 /** When a post was boosted, e.g. "3 Sep 2026 to 6 Sep 2026". */

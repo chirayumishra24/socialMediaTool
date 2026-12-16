@@ -23,6 +23,7 @@ import {
   averagePerPost,
   boostDates,
   boostOverlaps,
+  boostedTotals,
   buildTargetReport,
   countFormats,
   followerChange,
@@ -30,7 +31,7 @@ import {
   instagramFormat,
   itemsIn,
   mergeBoosts,
-  organicInWeek,
+  organicInWindow,
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
@@ -198,7 +199,9 @@ async function fetchInstagramData(accountId, { week, month }, now) {
     today,
   }).filter((b) => boostOverlaps(b, { startDate: month.startDate, endDate: shownUntil }));
   const weekBoosts = boosts.filter((b) => boostOverlaps(b, week));
-  const boostedIds = new Set(weekBoosts.map((b) => b.mediaId).filter(Boolean));
+  const monthBoosts = boosts.filter((b) => boostOverlaps(b, month));
+  // Post numbers are lifetime, so a boost at any time is in them.
+  const boostedIds = new Set(boosts.map((b) => b.mediaId).filter(Boolean));
 
   // The week's posts with their numbers so far, for the post list.
   const weekPosts = media
@@ -218,14 +221,17 @@ async function fetchInstagramData(accountId, { week, month }, now) {
     : null;
 
   const useLive = today <= addDays(week.endDate, 1);
-  for (const boost of weekBoosts) {
-    boost.inWeek = true;
+  for (const boost of monthBoosts) {
     let live = null;
     if (useLive && boost.mediaId) {
       const post = posts.find((p) => String(p.id) === boost.mediaId);
       live = weekPosts?.find((p) => p.id === boost.mediaId) || (post ? await fetchPostNumbers(post, accountId) : null);
     }
-    boost.organic = organicInWeek(boost, week, history, live, today);
+    if (weekBoosts.includes(boost)) {
+      boost.inWeek = true;
+      boost.organic = organicInWindow(boost, week, history, live, today);
+    }
+    boost.organicMonth = organicInWindow(boost, month, history, live, today);
   }
 
   const formats = ["reel", "carousel", "static"];
@@ -262,6 +268,7 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       },
       content: { week: count(week), month: count(month), reason: errors.media || null, monthNote: COVERAGE_NOTE },
       weekBoosts,
+      monthBoosts: monthBoosts.map((b) => ({ organic: b.organicMonth })),
     },
     boosts,
     posts: weekPosts && { platform: "instagram", items: weekPosts, average: averagePerPost(weekPosts, "instagram") },
@@ -448,11 +455,13 @@ export async function loadTargetReport(
   const brands = Object.fromEntries(loaded);
   const label = ({ brandKey, label: brandLabel }) => ({ brandKey, brandLabel });
 
+  const rows = buildTargetReport({ sheetRows, brands });
   return {
     week: windows.week,
     month: windows.month,
     brands: shown.map((b) => ({ brandKey: b.brandKey, label: b.label })),
-    rows: buildTargetReport({ sheetRows, brands }),
+    rows,
+    boosted: boostedTotals(rows),
     boosts: shown.flatMap((b) => brands[b.brandKey].boosts.map((boost) => ({ ...label(b), ...boost, dates: boostDates(boost) }))),
     // The week's posts per branch and platform, for the drop-down lists.
     posts: shown.flatMap((b) => (brands[b.brandKey].posts || []).map((list) => ({ ...label(b), ...list }))),

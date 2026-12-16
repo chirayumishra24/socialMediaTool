@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { safeEqual } from "@/lib/auth/core";
-import { describeBoost, resolveReportWindows } from "@/lib/target-report";
+import { describeBoost, describeBoostedTotals, resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,10 @@ export async function GET(req) {
         // Boosts belong to the branch, so they go on its first Instagram row.
         boosts:
           r.platform === "instagram" && r.metricKey === "followers_growth"
-            ? report.boosts.filter((b) => b.brandKey === r.brandKey).map(describeBoost).join("\n")
+            ? [
+                ...describeBoostedTotals(report.boosted.find((b) => b.brandKey === r.brandKey && b.platform === r.platform)),
+                ...report.boosts.filter((b) => b.brandKey === r.brandKey).map(describeBoost),
+              ].join("\n")
             : "",
       })),
     });

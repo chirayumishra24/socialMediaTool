@@ -98,9 +98,10 @@ matrix (same columns, plus Unfollowers and Boosted post) for one Monday–Sunday
 week and the 28 days ending with it. `src/lib/target-report.js` holds the rules,
 `src/lib/meta/target-report-data.js` the fetching (about 12 Graph calls per
 account, cached).
-- Weekly Instagram numbers exclude boosted posts: Meta's `AD` share, minus the
-  boosted post's own organic numbers when daily snapshots cover the week. The
-  28-day numbers include boosts. What couldn't be removed is said in a note.
+- Weekly and 28-day Instagram numbers exclude boosted posts: Meta's `AD` share
+  and the boosted post's own organic numbers when daily snapshots cover the
+  dates. Boosted views and likes are shown apart, in the Boosted post column
+  (`boostedTotals`). What couldn't be removed is said in a note.
 - Boosts come from the ad account (needs `ads_read`, not in our OAuth scopes),
   else from `boost_ads_list` seen live and in the daily snapshots.
 - Served to users by `GET /api/targets/report`, to the targets spreadsheet by

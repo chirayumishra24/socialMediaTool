@@ -33,16 +33,18 @@ const signed = (n) => (n > 0 ? `+${show(n)}` : n < 0 ? `−${show(-n)}` : "0");
 const postDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Fixed shares of the width, so the table always fits and text wraps instead.
-const COLUMN_WIDTHS = ["8%", "9%", "5%", "7%", "7%", "5%", "7%", "7%", "8%", "7%", "8%", "8%", "14%"];
+const COLUMN_WIDTHS = ["8%", "9%", "5%", "6.75%", "7%", "5.5%", "5%", "6.75%", "7%", "5.5%", "7%", "8%", "8%", "11.5%"];
 const LINE = "border border-slate-300";
 
 const Dash = () => <span className="text-slate-400" aria-hidden="true">–</span>;
 const orDash = (text) => text || <Dash />;
+// Lets a range such as 8000-10000 wrap after its hyphen, not inside a number.
+const targetText = (text) => orDash(text?.replace(/-/g, "-\u200b"));
 const statusClass = (cell) => STATUS_CELL[cell.progress.status] || "text-slate-900";
 
 /** The number achieved; why one is missing stays in the data notes. */
 function Achieved({ cell }) {
-  return cell.value == null ? <span className="text-sm font-normal text-slate-600">Not available</span> : show(cell.value);
+  return cell.value == null ? <span className="text-xs font-normal text-slate-600">Not available</span> : <span className="whitespace-nowrap">{show(cell.value)}</span>;
 }
 
 function Difference({ cell }) {
@@ -50,23 +52,36 @@ function Difference({ cell }) {
   return <span className={cell.difference < 0 ? "text-rose-700" : "text-emerald-700"}>{signed(cell.difference)}</span>;
 }
 
-/** Target vs actual for both periods, in words. */
-function Verdict({ row }) {
-  const lines = [["Weekly", row.weekly], ["Monthly", row.monthly]].filter(([, c]) => STATUS_WORD[c.progress.status]);
-  if (!lines.length) return <Dash />;
+/** Target vs actual for one period, in a word. */
+function Verdict({ cell }) {
+  const word = STATUS_WORD[cell.progress.status];
+  if (!word) return <Dash />;
+  return <span className={`inline-block rounded px-1.5 py-0.5 font-semibold ${STATUS_CELL[cell.progress.status]}`}>{word}</span>;
+}
+
+/** What boosts brought, which no other column counts, then the posts. */
+function BoostInfo({ platform, boosts, totals }) {
+  const lines = [["Boosted views", totals?.views], ["Boosted likes", totals?.likes]].filter(([, v]) => v);
+  if (!lines.length && !boosts.length) return platform === "instagram" ? <span className="text-slate-600">None found</span> : <Dash />;
   return (
-    <ul className="space-y-1">
-      {lines.map(([period, c]) => (
-        <li key={period} className={`rounded px-1.5 py-0.5 font-semibold ${STATUS_CELL[c.progress.status]}`}>
-          {period}: {STATUS_WORD[c.progress.status]}
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3">
+      {lines.length > 0 && (
+        <dl className="space-y-2">
+          {lines.map(([title, v]) => (
+            <div key={title}>
+              <dt className="font-semibold text-slate-900">{title}</dt>
+              <dd className="tabular-nums">Weekly: {show(v.weekly) ?? "Not available"}</dd>
+              <dd className="tabular-nums">Monthly: {show(v.monthly) ?? "Not available"}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {boosts.length > 0 && <BoostList boosts={boosts} />}
+    </div>
   );
 }
 
 function BoostList({ boosts }) {
-  if (!boosts.length) return <span className="text-slate-600">None found</span>;
   return (
     <ul className="space-y-2">
       {boosts.map((b) => (
@@ -166,9 +181,9 @@ function PostList({ list }) {
 }
 
 /** One brand on one platform: its name spans the metric rows, as in the sheet. */
-function Block({ rows, boosts, posts }) {
+function Block({ rows, boosts, totals, posts }) {
   const text = `${LINE} px-2 py-2.5 xl:px-3`;
-  const number = `${text} whitespace-nowrap text-center tabular-nums`;
+  const number = `${LINE} px-1 py-2.5 text-center tabular-nums`;
   return (
     <tbody className="border-b-2 border-slate-800 last:border-b-0">
       {rows.map((row, i) => (
@@ -179,19 +194,20 @@ function Block({ rows, boosts, posts }) {
             </th>
           )}
           <th scope="row" className={`${text} text-left font-semibold text-slate-900`}><MetricName row={row} /></th>
-          <td className={`${number} bg-[#FFFBEA]`}>{orDash(row.targets.weekly)}</td>
-          <td className={`${number} font-bold xl:text-base ${statusClass(row.weekly)}`}><Achieved cell={row.weekly} /></td>
+          <td className={`${number} bg-[#FFFBEA]`}>{targetText(row.targets.weekly)}</td>
+          <td className={`${number} font-bold 2xl:text-base ${statusClass(row.weekly)}`}><Achieved cell={row.weekly} /></td>
           <td className={`${number} font-semibold`}><Difference cell={row.weekly} /></td>
-          <td className={`${number} border-l-2 border-l-slate-800 bg-[#FFFBEA]`}>{orDash(row.targets.monthly)}</td>
-          <td className={`${number} font-bold xl:text-base ${statusClass(row.monthly)}`}><Achieved cell={row.monthly} /></td>
+          <td className={`${number} text-xs`}><Verdict cell={row.weekly} /></td>
+          <td className={`${number} border-l-2 border-l-slate-800 bg-[#FFFBEA]`}>{targetText(row.targets.monthly)}</td>
+          <td className={`${number} font-bold 2xl:text-base ${statusClass(row.monthly)}`}><Achieved cell={row.monthly} /></td>
           <td className={`${number} font-semibold`}><Difference cell={row.monthly} /></td>
-          <td className={`${text} border-l-2 border-l-slate-800 text-xs`}><Verdict row={row} /></td>
-          <td className={text}>{orDash(row.targets.quarter)}</td>
+          <td className={`${number} text-xs`}><Verdict cell={row.monthly} /></td>
+          <td className={`${text} border-l-2 border-l-slate-800`}>{orDash(row.targets.quarter)}</td>
           <td className={text}>{orDash(row.targets.yearEnd)}</td>
           <td className={`${text} whitespace-pre-line`}>{orDash(row.unfollowers)}</td>
           {i === 0 && (
             <td rowSpan={rows.length} className={`${text} align-top`}>
-              {row.platform === "instagram" ? <BoostList boosts={boosts} /> : <Dash />}
+              <BoostInfo platform={row.platform} boosts={boosts} totals={totals} />
             </td>
           )}
         </tr>
@@ -205,8 +221,8 @@ function Block({ rows, boosts, posts }) {
   );
 }
 
-/** The same block below 1280 px, where thirteen columns can't fit. */
-function BlockCard({ rows, boosts, posts, report }) {
+/** The same block below 1280 px, where fourteen columns can't fit. */
+function BlockCard({ rows, boosts, totals, posts, report }) {
   const facts = (row) =>
     [
       ["3-Month Target", row.targets.quarter],
@@ -228,6 +244,7 @@ function BlockCard({ rows, boosts, posts, report }) {
                   <dd className="text-xs text-slate-700">
                     Target {target}
                     {cell.difference != null && <> · <Difference cell={cell} /></>}
+                    {STATUS_WORD[cell.progress.status] && <> · {STATUS_WORD[cell.progress.status]}</>}
                   </dd>
                 )}
               </div>
@@ -245,10 +262,10 @@ function BlockCard({ rows, boosts, posts, report }) {
           )}
         </div>
       ))}
-      {rows[0].platform === "instagram" && (
+      {(rows[0].platform === "instagram" || totals) && (
         <div className="border-t border-slate-300 px-4 py-3">
           <h3 className="pb-1 font-bold text-slate-900">Boosted post (which and when)</h3>
-          <BoostList boosts={boosts} />
+          <BoostInfo platform={rows[0].platform} boosts={boosts} totals={totals} />
         </div>
       )}
       {posts && (
@@ -270,7 +287,9 @@ function ReportTable({ report }) {
   const blocks = [...byKey].map(([key, rows]) => ({
     key,
     rows,
-    boosts: report.boosts.filter((b) => b.brandKey === rows[0].brandKey),
+    // The boosted posts are Instagram's; YouTube only reports promoted views.
+    boosts: rows[0].platform === "instagram" ? report.boosts.filter((b) => b.brandKey === rows[0].brandKey) : [],
+    totals: report.boosted?.find((b) => b.brandKey === rows[0].brandKey && b.platform === rows[0].platform),
     posts: (report.posts || []).find((p) => p.brandKey === rows[0].brandKey && p.platform === rows[0].platform) || null,
   }));
   // Caveats stay out of the table; the same one often covers several metrics.
@@ -296,29 +315,28 @@ function ReportTable({ report }) {
             <tr>
               <th scope="col" rowSpan={2} className={head}>Brand</th>
               <th scope="col" rowSpan={2} className={head}>Metric</th>
-              <th scope="colgroup" colSpan={3} className={`${head} bg-[#FFE45C]`}>
+              <th scope="colgroup" colSpan={4} className={`${head} bg-[#FFE45C]`}>
                 Weekly<span className="block text-xs font-medium text-slate-700">{report.week.label}</span>
               </th>
-              <th scope="colgroup" colSpan={3} className={`${head} border-l-2 border-l-slate-800 bg-[#FFE45C]`}>
+              <th scope="colgroup" colSpan={4} className={`${head} border-l-2 border-l-slate-800 bg-[#FFE45C]`}>
                 Monthly<span className="block text-xs font-medium text-slate-700">{report.month.label}</span>
               </th>
-              <th scope="col" rowSpan={2} className={`${head} border-l-2 border-l-slate-800`}>Target vs Actual</th>
-              <th scope="col" rowSpan={2} className={head}>3-Month Target</th>
+              <th scope="col" rowSpan={2} className={`${head} border-l-2 border-l-slate-800`}>3-Month Target</th>
               <th scope="col" rowSpan={2} className={head}>Year-End Target</th>
               <th scope="col" rowSpan={2} className={head}>Unfollowers</th>
               <th scope="col" rowSpan={2} className={head}>Boosted post (which and when)</th>
             </tr>
             <tr>
-              {["Target", "Achieved", "Difference", "Target", "Achieved", "Difference"].map((title, i) => (
-                <th key={i} scope="col" className={`${head} ${i === 3 ? "border-l-2 border-l-slate-800" : ""}`}>{title}</th>
+              {["Target", "Achieved", "Difference", "Target vs Actual", "Target", "Achieved", "Difference", "Target vs Actual"].map((title, i) => (
+                <th key={i} scope="col" className={`${head} ${i === 4 ? "border-l-2 border-l-slate-800" : ""}`}>{title}</th>
               ))}
             </tr>
           </thead>
-          {blocks.map(({ key, rows, boosts, posts }) => <Block key={key} rows={rows} boosts={boosts} posts={posts} />)}
+          {blocks.map(({ key, ...block }) => <Block key={key} {...block} />)}
         </table>
       </div>
       <div className="space-y-5 xl:hidden">
-        {blocks.map(({ key, rows, boosts, posts }) => <BlockCard key={key} rows={rows} boosts={boosts} posts={posts} report={report} />)}
+        {blocks.map(({ key, ...block }) => <BlockCard key={key} {...block} report={report} />)}
       </div>
       {notes.length + warnings.length > 0 && (
         <details className="text-sm text-slate-700">
@@ -462,7 +480,7 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
             <p className="max-w-3xl text-sm text-slate-700">
               {!report.week.complete && "This week isn't over yet. "}
-              Weekly leaves out boosted posts; Monthly covers 28 days and includes them.
+              Boosted views and likes aren&apos;t counted; they are in the Boosted post column. Monthly covers 28 days.
             </p>
             <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
               {STATUS_KEY.map((k) => (

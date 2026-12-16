@@ -81,6 +81,11 @@ test("toSharedReport sends only the chosen branches and platforms, and no intern
       row("skillizee", "instagram", cell(5)),
     ],
     boosts: [{ brandKey: "ccis", title: "A", organic: { views: "SECRET" } }, { brandKey: "skillizee", title: "B" }],
+    boosted: [
+      { brandKey: "ccis", platform: "instagram", views: { weekly: 9, monthly: 12 }, source: "SECRET" },
+      { brandKey: "ccis", platform: "youtube", views: { weekly: 1, monthly: 1 } },
+      { brandKey: "skillizee", platform: "instagram", views: { weekly: 1, monthly: 1 } },
+    ],
     posts: [
       {
         brandKey: "ccis", brandLabel: "CCIS", platform: "instagram",
@@ -96,6 +101,7 @@ test("toSharedReport sends only the chosen branches and platforms, and no intern
   assert.deepEqual(shared.rows.map((r) => r.id), ["ccis-instagram", "missing"]);
   assert.deepEqual(shared.rows.map((r) => r.notes), [["organic part isn't known"], []]);
   assert.deepEqual(shared.boosts.map((b) => b.title), ["A"]);
+  assert.deepEqual(shared.boosted.map((b) => [b.brandKey, b.platform, b.views.weekly]), [["ccis", "instagram", 9]]);
   assert.deepEqual(shared.posts.map((p) => `${p.brandKey}:${p.platform}`), ["ccis:instagram"]);
   assert.deepEqual([shared.posts[0].items[0].views, shared.posts[0].average.values], [5, { views: 5 }]);
   assert.doesNotMatch(JSON.stringify(shared), /SECRET|skillizee/i);

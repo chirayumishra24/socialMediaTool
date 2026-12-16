@@ -5,15 +5,17 @@ import {
   adToBoost,
   averagePerPost,
   boostOverlaps,
+  boostedTotals,
   buildTargetReport,
   countFormats,
   instagramFormat,
   describeBoost,
+  describeBoostedTotals,
   excludeBoosted,
   followerChange,
   hasActiveBoost,
   mergeBoosts,
-  organicInWeek,
+  organicInWindow,
   resolveReportWindows,
   splitFollowFlow,
   splitPaid,
@@ -117,23 +119,23 @@ test("boostOverlaps compares whole days", () => {
   assert.equal(boostOverlaps(b("2026-12-01", null, true), WEEK), true);
 });
 
-test("organicInWeek is the lifetime difference, and null without a baseline", () => {
+test("organicInWindow is the lifetime difference, and null without a baseline", () => {
   const history = [
     { date: "2026-12-06", posts: { 111: { views: 100, interactions: 10 } } },
     { date: "2026-12-13", posts: { 111: { views: 350, interactions: 25 }, 222: { views: 80, interactions: 8 } } },
   ];
   const boost = (p) => ({ mediaId: p.id, publishedAt: p.timestamp });
   const pick = (o) => ({ views: o.views, interactions: o.interactions });
-  assert.deepEqual(pick(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY)), { views: 250, interactions: 15 });
-  assert.deepEqual(pick(organicInWeek(boost(POSTS[1]), WEEK, history, null, TODAY)), { views: 80, interactions: 8 });
-  assert.deepEqual(pick(organicInWeek(boost(POSTS[0]), WEEK, history.slice(1), null, TODAY)), { views: null, interactions: null });
+  assert.deepEqual(pick(organicInWindow(boost(POSTS[0]), WEEK, history, null, TODAY)), { views: 250, interactions: 15 });
+  assert.deepEqual(pick(organicInWindow(boost(POSTS[1]), WEEK, history, null, TODAY)), { views: 80, interactions: 8 });
+  assert.deepEqual(pick(organicInWindow(boost(POSTS[0]), WEEK, history.slice(1), null, TODAY)), { views: null, interactions: null });
   // Snapshots from before likes were saved leave likes unknown, never 0.
-  assert.equal(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY).likes, null);
-  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], { likes: 9 }, "2026-12-14").likes, 9);
+  assert.equal(organicInWindow(boost(POSTS[0]), WEEK, history, null, TODAY).likes, null);
+  assert.equal(organicInWindow(boost(POSTS[1]), WEEK, [], { likes: 9 }, "2026-12-14").likes, 9);
   // Two days after the week, the live number already includes later days.
   const live = { views: 500, interactions: 50 };
-  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], live, TODAY).views, null);
-  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], live, "2026-12-14").views, 500);
+  assert.equal(organicInWindow(boost(POSTS[1]), WEEK, [], live, TODAY).views, null);
+  assert.equal(organicInWindow(boost(POSTS[1]), WEEK, [], live, "2026-12-14").views, 500);
 });
 
 test("excludeBoosted removes paid and organic parts and says what it couldn't remove", () => {
@@ -176,8 +178,9 @@ test("buildTargetReport fills each metric, keeps missing values null and compare
     views: { week: { total: 6000, paid: 1000 }, month: { total: 20000, paid: 1000 } },
     interactions: { week: { total: 1, paid: 0 }, month: { total: 1, paid: 0 } },
     weekBoosts: [],
+    monthBoosts: [{ organic: { views: 500 } }, { organic: { views: null } }],
   };
-  const yt = { week: { views: 1000, likes: null, paidViews: 100 }, month: null, reason: "not yet", note: "runs to 2026-12-11" };
+  const yt = { week: { views: 1000, likes: null, paidViews: 100 }, month: { views: 4000, likes: null, paidViews: 300 }, reason: "not yet", note: "runs to 2026-12-11" };
   const report = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
   const byId = (id) => report.find((r) => r.id === `ccis__${id}`);
   const [followers, views, ytViews, likes] = ["instagram__followers_growth", "instagram__impressions", "youtube__views", "youtube__likes"].map(byId);
@@ -187,13 +190,30 @@ test("buildTargetReport fills each metric, keeps missing values null and compare
   assert.equal(views.unfollowers, "");
   assert.equal(followers.monthly.value, null);
   assert.equal(followers.sheetBrand, "CCIS - Instagram");
-  // Weekly leaves the boost out; the 28-day number keeps it.
-  assert.deepEqual([views.weekly.value, views.weekly.progress.pct, views.monthly.value, views.removed], [5000, 100, 20000, 1000]);
+  // Both periods leave boosts out, and say how much that was.
+  assert.deepEqual([views.weekly.value, views.weekly.progress.pct, views.removed], [5000, 100, 1000]);
+  assert.deepEqual([views.monthly.value, views.removedMonth], [18500, 1500]);
+  assert.match(views.notes[0], /^Monthly: .*1 boosted post isn't known/);
+  assert.deepEqual([ytViews.monthly.value, ytViews.removedMonth], [3700, 300]);
   assert.deepEqual([ytViews.weekly.value, ytViews.removed, ytViews.weekly.notes], [900, 100, ["runs to 2026-12-11"]]);
   assert.deepEqual([likes.weekly.value, likes.weekly.progress.status], [null, "no-data"]);
   // Achieved minus the target, with no percentage.
   assert.deepEqual([followers.weekly.value, followers.weekly.difference], [46, -54]);
   assert.equal(likes.weekly.difference, null);
+});
+
+test("boostedTotals shows what was left out, and nothing when nothing was", () => {
+  const row = (platform, metricKey, removed, removedMonth, brandKey = "ccis") => ({ brandKey, platform, metricKey, removed, removedMonth });
+  const totals = boostedTotals([
+    row("instagram", "impressions", 3500, 9000), row("instagram", "engagement", 200, 400), row("instagram", "likes", 120, null),
+    row("youtube", "views", null, null), row("youtube", "likes", null, null),
+    row("instagram", "impressions", 0, 0, "ccws"), row("instagram", "likes", 0, 0, "ccws"),
+  ]);
+  assert.deepEqual(totals, [
+    { brandKey: "ccis", platform: "instagram", views: { weekly: 3500, monthly: 9000 }, likes: { weekly: 120, monthly: null } },
+  ]);
+  assert.deepEqual(describeBoostedTotals(totals[0]), ["Boosted views: weekly 3500, monthly 9000", "Boosted likes: weekly 120, monthly not available"]);
+  assert.deepEqual(describeBoostedTotals(undefined), []);
 });
 
 test("splitPaidByMetric splits each metric of one call", () => {
@@ -268,6 +288,7 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
     },
     content: { week: { reel: 2, carousel: 1, static: 0 }, month: { reel: null, carousel: null, static: null }, monthNote: "too many" },
     weekBoosts: [],
+    monthBoosts: [],
   };
   const yt = { week: { views: 1 }, month: { views: 2 }, content: { week: { long: 1, short: 3 }, month: { long: 4, short: 9 } } };
   const report = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
@@ -277,12 +298,12 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
     "views", "long_videos", "shorts",
   ]);
   const row = (key) => report.find((r) => r.metricKey === key);
-  assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [54, 6, 120]);
+  assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [54, 6, 114]);
   assert.equal(row("likes").part, true);
   assert.equal(row("likes").extra, true);
   assert.equal(row("engagement").extra, undefined);
   // Shares and reposts add up; without reposts the month is shares only.
-  assert.deepEqual([row("shares_reposts").weekly.value, row("shares_reposts").monthly.value], [21, 40]);
+  assert.deepEqual([row("shares_reposts").weekly.value, row("shares_reposts").monthly.value], [21, 37]);
   assert.deepEqual([row("reels").weekly.value, row("reels").monthly.value, row("reels").notes], [2, null, ["too many"]]);
   assert.deepEqual([row("shorts").weekly.value, row("shorts").monthly.value, row("shorts").targets.weekly], [3, 9, ""]);
   assert.equal(row("reels").weekly.difference, null);
