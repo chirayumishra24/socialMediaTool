@@ -81,12 +81,23 @@ test("toSharedReport sends only the chosen branches and platforms, and no intern
       row("skillizee", "instagram", cell(5)),
     ],
     boosts: [{ brandKey: "ccis", title: "A", organic: { views: "SECRET" } }, { brandKey: "skillizee", title: "B" }],
+    posts: [
+      {
+        brandKey: "ccis", brandLabel: "CCIS", platform: "instagram",
+        items: [{ id: "1", title: "P", views: 5, interactions: "SECRET-interactions", boosted: false }],
+        average: { posts: 1, values: { views: 5 }, extra: "SECRET" },
+      },
+      { brandKey: "ccis", platform: "youtube", items: [], average: { posts: 0, values: {} } },
+      { brandKey: "skillizee", platform: "instagram", items: [], average: { posts: 0, values: {} } },
+    ],
   };
   const shared = toSharedReport(report, { brandKeys: ["ccis"], platforms: ["instagram"], name: "SECRET-label", createdBy: "SECRET-email", token: "SECRET-token" });
   assert.deepEqual(shared.brands, [{ brandKey: "ccis", label: "CCIS" }]);
   assert.deepEqual(shared.rows.map((r) => r.id), ["ccis-instagram", "missing"]);
   assert.deepEqual(shared.rows.map((r) => r.notes), [["organic part isn't known"], []]);
   assert.deepEqual(shared.boosts.map((b) => b.title), ["A"]);
+  assert.deepEqual(shared.posts.map((p) => `${p.brandKey}:${p.platform}`), ["ccis:instagram"]);
+  assert.deepEqual([shared.posts[0].items[0].views, shared.posts[0].average.values], [5, { views: 5 }]);
   assert.doesNotMatch(JSON.stringify(shared), /SECRET|skillizee/i);
   assert.deepEqual(toSharedReport(report, { brandKeys: ["ccis"], platforms: ["youtube"] }).boosts, []);
 });

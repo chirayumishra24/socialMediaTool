@@ -6,7 +6,9 @@
  *   - the weekly column covers one Monday–Sunday week;
  *   - weekly numbers exclude boosted posts (paid delivery, and the boosted
  *     post's own organic numbers for that week);
- *   - unfollowers are reported beside follower growth.
+ *   - unfollowers are reported beside follower growth;
+ *   - engagement is also split into likes, comments, saves and shares;
+ *   - each block also counts the posts published, by format.
  * The 28-day column is Meta's full total, boosted posts included.
  *
  * Nothing is estimated: a value that could not be measured is null with a
@@ -41,8 +43,8 @@ export function resolveReportWindows(weekParam, now = new Date()) {
 
 // ─── Meta payloads ───────────────────────────────────────────────────────────
 
-function breakdownResults(payload) {
-  const total = payload?.data?.[0]?.total_value;
+function breakdownResults(entry) {
+  const total = entry?.total_value;
   const results = total?.breakdowns?.[0]?.results;
   return { total: num(total?.value), results: Array.isArray(results) ? results : null };
 }
@@ -52,7 +54,11 @@ function breakdownResults(payload) {
  * `AD` is paid delivery. paid is null when Meta sent no breakdown.
  */
 export function splitPaid(payload) {
-  const { total, results } = breakdownResults(payload);
+  return splitEntry(payload?.data?.[0]);
+}
+
+function splitEntry(entry) {
+  const { total, results } = breakdownResults(entry);
   if (!results) return { total, paid: null };
   const sum = results.reduce((acc, r) => acc + (num(r.value) ?? 0), 0);
   const paid = results
@@ -61,13 +67,18 @@ export function splitPaid(payload) {
   return { total: total ?? sum, paid };
 }
 
+/** splitPaid for a call that asked for several metrics, by metric name. */
+export function splitPaidByMetric(payload) {
+  return Object.fromEntries((payload?.data || []).filter((e) => e?.name).map((e) => [e.name, splitEntry(e)]));
+}
+
 /**
  * `follows_and_unfollows` split by `follow_type`. Meta's docs don't name the
  * two sides; FOLLOWER is read as accounts that followed and NON_FOLLOWER as
  * accounts that unfollowed (or left), as other connectors do.
  */
 export function splitFollowFlow(payload) {
-  const { results } = breakdownResults(payload);
+  const { results } = breakdownResults(payload?.data?.[0]);
   if (!results?.length) return { followed: null, unfollowed: null };
   const of = (name) =>
     results.filter((r) => (r.dimension_values || []).includes(name)).reduce((acc, r) => acc + (num(r.value) ?? 0), 0);
@@ -170,8 +181,11 @@ export function boostOverlaps(boost, { startDate, endDate }) {
   return boost.running || !boost.endDate || boost.endDate >= startDate;
 }
 
+// Per-post numbers the daily snapshots keep, and that a boost is removed from.
+export const ORGANIC_KEYS = ["views", "interactions", "likes", "comments", "saves", "shares"];
+
 /**
- * A boosted post's own organic views and interactions inside the week. Meta
+ * A boosted post's own organic numbers inside the week. Meta
  * only gives lifetime numbers per post, so this is lifetime at the week's end
  * minus lifetime the day before it started, both from daily snapshots. A post
  * published inside the week started from zero.
@@ -181,15 +195,63 @@ export function organicInWeek(boost, week, history, livePost, today) {
   const at = (date) => byDate.get(date)?.[boost.mediaId] || null;
   const published = boost.publishedAt ? toIsoDate(boost.publishedAt) : null;
 
-  const start = published && published >= week.startDate ? { views: 0, interactions: 0 } : at(addDays(week.startDate, -1));
+  const start = published && published >= week.startDate ? {} : at(addDays(week.startDate, -1));
   // While the week is running, or just over, the live number is the week's end.
   const end = at(week.endDate) || (today <= addDays(week.endDate, 1) ? livePost : null);
   const diff = (key) => {
-    const a = num(start?.[key]);
+    const a = start && !Object.keys(start).length ? 0 : num(start?.[key]);
     const b = num(end?.[key]);
     return a == null || b == null ? null : Math.max(0, b - a);
   };
-  return { views: diff("views"), interactions: diff("interactions") };
+  return Object.fromEntries(ORGANIC_KEYS.map((key) => [key, diff(key)]));
+}
+
+// ─── Posts ───────────────────────────────────────────────────────────────────
+
+/** reel, carousel or static; null for anything else (stories). */
+export function instagramFormat(post) {
+  if (post?.media_product_type === "STORY") return null;
+  if (post?.media_product_type === "REELS" || post?.media_type === "VIDEO") return "reel";
+  if (post?.media_type === "CAROUSEL_ALBUM") return "carousel";
+  return post?.media_type === "IMAGE" ? "static" : null;
+}
+
+/** Items whose date (UTC day) falls inside the window. */
+export function itemsIn(items, window, dateOf) {
+  return items.filter((item) => {
+    const day = dateOf(item) ? toIsoDate(dateOf(item)) : null;
+    return day && day >= window.startDate && day <= window.endDate;
+  });
+}
+
+/**
+ * Posts per format. Null counts when the list may not reach back to the
+ * window's first day (it was cut at `limit` items).
+ */
+export function countFormats(items, window, { formats, formatOf, dateOf, limit }) {
+  const oldest = items.map((i) => (dateOf(i) ? toIsoDate(dateOf(i)) : null)).filter(Boolean).sort()[0];
+  if (items.length >= limit && !(oldest < window.startDate)) return Object.fromEntries(formats.map((f) => [f, null]));
+  const inside = itemsIn(items, window, dateOf);
+  return Object.fromEntries(formats.map((f) => [f, inside.filter((i) => formatOf(i) === f).length]));
+}
+
+export const POST_COLUMNS = {
+  instagram: ["views", "likes", "comments", "saves", "shares"],
+  youtube: ["views", "likes", "comments"],
+};
+
+/** Average per post of each column; boosted posts are left out, as weekly. */
+export function averagePerPost(items, platform) {
+  const counted = items.filter((i) => !i.boosted);
+  return {
+    posts: counted.length,
+    values: Object.fromEntries(
+      POST_COLUMNS[platform].map((key) => {
+        const values = counted.map((i) => num(i[key])).filter((v) => v != null);
+        return [key, values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null];
+      })
+    ),
+  };
 }
 
 // ─── Values ──────────────────────────────────────────────────────────────────
@@ -241,6 +303,18 @@ export function followerChange({ window, history, flow, series, currentFollowers
 
 // ─── Rows ────────────────────────────────────────────────────────────────────
 
+// Rows the report adds to each block; the sheet doesn't have them.
+const ENGAGEMENT_PARTS = [
+  ["likes", "Likes"],
+  ["comments", "Comments"],
+  ["saves", "Saves"],
+  ["shares_reposts", "Shares & reposts"],
+];
+const CONTENT_ROWS = {
+  instagram: [["reels", "Reels posted", "reel"], ["carousels", "Carousels posted", "carousel"], ["static_posts", "Static posts", "static"]],
+  youtube: [["long_videos", "Long videos posted", "long"], ["shorts", "Shorts posted (up to 60 s)", "short"]],
+};
+
 // Branches reported even while the Target Dashboard tab has no rows for them.
 const BRANCHES_WITHOUT_TARGETS = [{ brandKey: "ccws", brandLabel: "CCWS" }];
 const DEFAULT_METRICS = {
@@ -283,9 +357,55 @@ export function formatGrowthCell({ net, pct }) {
 
 const none = (reason) => ({ value: null, display: null, notes: [reason] });
 
-function instagramCells(row, ig) {
+function igMissing(ig) {
   if (!ig) return { weekly: none("No account is set up for this brand"), monthly: none("") };
   if (!ig.connected) return { weekly: none(ig.reason || "Instagram isn't connected"), monthly: none("") };
+  return null;
+}
+
+/** Shares plus reposts; shares alone when Meta returned no reposts. */
+function sharesAndReposts(w) {
+  const shares = w?.shares;
+  const reposts = w?.reposts;
+  if (num(shares?.total) == null || num(reposts?.total) == null) return shares;
+  return { total: shares.total + reposts.total, paid: shares.paid == null || reposts.paid == null ? null : shares.paid + reposts.paid };
+}
+
+function engagementPartCells(key, ig) {
+  const missing = igMissing(ig);
+  if (missing) return missing;
+  const pick = (w) => (key === "shares_reposts" ? sharesAndReposts(w) : w?.[key]);
+  const weekly = excludeBoosted(pick(ig.parts?.week), ig.weekBoosts, key === "shares_reposts" ? "shares" : key);
+  const notes = weekly.value == null ? [ig.parts?.reason || "Meta returned no data"] : weekly.notes;
+  if (key === "shares_reposts" && weekly.value != null) {
+    if (num(ig.parts?.week?.reposts?.total) == null) notes.push("Meta returned no reposts, so this counts shares only");
+    else if (ig.weekBoosts.length && ig.parts.week.reposts.total > 0) notes.push("Unpaid reposts of boosted posts can't be told apart, so they stay in");
+  }
+  const monthly = num(pick(ig.parts?.month)?.total);
+  return {
+    weekly: { value: weekly.value, display: weekly.value, notes },
+    monthly: { value: monthly, display: monthly, notes: [] },
+    removed: weekly.removed,
+    source: "Meta account totals",
+  };
+}
+
+/** Posts published, from the platform's own list of posts. */
+function contentCells(format, content, missing) {
+  if (missing) return missing;
+  const cell = (counts, reason) => {
+    const value = num(counts?.[format]);
+    return { value, display: value, notes: value == null ? [reason] : [] };
+  };
+  return {
+    weekly: cell(content?.week, content?.reason || "The list of posts couldn't be read"),
+    monthly: cell(content?.month, ""),
+    notes: content?.month && num(content.month[format]) == null ? [content.monthNote] : [],
+  };
+}
+function instagramCells(row, ig) {
+  const missing = igMissing(ig);
+  if (missing) return missing;
 
   if (row.metricKey === "followers_growth") {
     const cell = (c) => ({ value: num(c.net), display: formatGrowthCell(c), notes: num(c.net) == null ? [c.source] : [c.note].filter(Boolean) });
@@ -351,37 +471,95 @@ function unfollowersText(metricKey, week, month) {
  * @param {object[]} sheetRows  parsed Target Dashboard rows
  * @param {Record<string, { ig: object|null, yt: object|null }>} brands  by brandKey
  */
+/** Achieved minus the target to reach; null without a number on both sides. */
+export function targetDifference(actual, target) {
+  return num(actual) == null || num(target?.min) == null ? null : actual - target.min;
+}
+
+const withTarget = (cell, target) => ({
+  ...cell,
+  difference: targetDifference(cell.value, target),
+  progress: evaluateTargetProgress(cell.value, target),
+});
+
+function toReportRow(row, c) {
+  return {
+    id: row.id,
+    brandKey: row.brandKey,
+    brandLabel: row.brandLabel,
+    sheetBrand: row.sectionTitle,
+    platform: row.platform,
+    metricKey: row.metricKey,
+    metricLabel: row.metricLabel,
+    targets: {
+      weekly: row.weekly.display,
+      monthly: row.monthly.display,
+      quarter: row.quarter.display,
+      yearEnd: row.yearEnd.display,
+    },
+    weekly: withTarget(c.weekly, row.weekly),
+    monthly: withTarget(c.monthly, row.monthly),
+    followed: c.followed ?? null,
+    unfollowersWeek: c.unfollowersWeek ?? null,
+    unfollowersMonth: c.unfollowersMonth ?? null,
+    unfollowers: unfollowersText(row.metricKey, c.unfollowersWeek, c.unfollowersMonth),
+    removed: c.removed ?? null,
+    source: c.source || null,
+    notes: [...c.weekly.notes, ...(c.extraNotes || []), ...(c.notes || [])].filter(Boolean),
+    ...(row.extra && { extra: true }),
+    ...(row.part && { part: true }),
+  };
+}
+
+const NO_TARGET = { min: null, max: null, display: "" };
+
+/** A row the sheet doesn't have, for the block that `base` belongs to. */
+function addedRow(base, metricKey, metricLabel, part = false) {
+  return {
+    ...base,
+    id: `${base.brandKey}__${base.platform}__${metricKey}`,
+    metricKey,
+    metricLabel,
+    weekly: NO_TARGET,
+    monthly: NO_TARGET,
+    quarter: NO_TARGET,
+    yearEnd: NO_TARGET,
+    extra: true,
+    part,
+  };
+}
+
+/**
+ * The sheet's rows, block by block, each block followed by the rows the
+ * report adds: engagement's four parts under Engagement, then posts by format.
+ * Added rows carry `extra: true`; the sheet sync leaves them out.
+ * @param {object[]} sheetRows  parsed Target Dashboard rows
+ * @param {Record<string, { ig: object|null, yt: object|null }>} brands  by brandKey
+ */
 export function buildTargetReport({ sheetRows, brands }) {
-  return sheetRows
-    .filter((row) => brands[row.brandKey])
-    .map((row) => {
-      const data = brands[row.brandKey];
-      const c = row.platform === "youtube" ? youtubeCells(row, data.yt) : instagramCells(row, data.ig);
-      return {
-        id: row.id,
-        brandKey: row.brandKey,
-        brandLabel: row.brandLabel,
-        sheetBrand: row.sectionTitle,
-        platform: row.platform,
-        metricKey: row.metricKey,
-        metricLabel: row.metricLabel,
-        targets: {
-          weekly: row.weekly.display,
-          monthly: row.monthly.display,
-          quarter: row.quarter.display,
-          yearEnd: row.yearEnd.display,
-        },
-        weekly: { ...c.weekly, progress: evaluateTargetProgress(c.weekly.value, row.weekly) },
-        monthly: { ...c.monthly, progress: evaluateTargetProgress(c.monthly.value, row.monthly) },
-        followed: c.followed ?? null,
-        unfollowersWeek: c.unfollowersWeek ?? null,
-        unfollowersMonth: c.unfollowersMonth ?? null,
-        unfollowers: unfollowersText(row.metricKey, c.unfollowersWeek, c.unfollowersMonth),
-        removed: c.removed ?? null,
-        source: c.source || null,
-        notes: [...c.weekly.notes, ...(c.extraNotes || [])].filter(Boolean),
-      };
-    });
+  const blocks = new Map();
+  for (const row of sheetRows.filter((r) => brands[r.brandKey])) {
+    const key = `${row.brandKey}:${row.platform}`;
+    blocks.set(key, [...(blocks.get(key) || []), row]);
+  }
+  return [...blocks.values()].flatMap((block) => {
+    const { ig, yt } = brands[block[0].brandKey];
+    const platform = block[0].platform;
+    const parts = () =>
+      ENGAGEMENT_PARTS.map(([key, label]) => toReportRow(addedRow(block[0], key, label, true), engagementPartCells(key, ig)));
+    const out = [];
+    for (const row of block) {
+      out.push(toReportRow(row, platform === "youtube" ? youtubeCells(row, yt) : instagramCells(row, ig)));
+      if (platform === "instagram" && row.metricKey === "engagement") out.push(...parts());
+    }
+    if (platform === "instagram" && !block.some((r) => r.metricKey === "engagement")) out.push(...parts());
+    const missing = platform === "youtube" ? (yt ? null : igMissing(null)) : igMissing(ig);
+    const content = platform === "youtube" ? yt?.content : ig?.content;
+    for (const [key, label, format] of CONTENT_ROWS[platform] || []) {
+      out.push(toReportRow(addedRow(block[0], key, label), contentCells(format, content, missing)));
+    }
+    return out;
+  });
 }
 
 /** When a post was boosted, e.g. "3 Sep 2026 to 6 Sep 2026". */

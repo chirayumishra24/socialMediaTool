@@ -12,21 +12,28 @@ import { getDailyHistory } from "./analytics-store";
 import { getCachedMetaResponse, setCachedMetaResponse } from "./response-cache";
 import { ensureAccountsLoaded, listPublicAccounts } from "./account-store";
 import { fetchYouTubeAnalyticsV2 } from "../youtube/youtube-analytics-v2";
+import { getYouTubeTokenData } from "../youtube/youtube-auth";
+import { fetchYouTubeChannelAnalytics } from "../youtube-analytics";
 import { toIsoDate } from "../week-filter";
 import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
 import {
   addDays,
   addMissingBranches,
   adToBoost,
+  averagePerPost,
   boostDates,
   boostOverlaps,
   buildTargetReport,
+  countFormats,
   followerChange,
   hasActiveBoost,
+  instagramFormat,
+  itemsIn,
   mergeBoosts,
   organicInWeek,
   splitFollowFlow,
   splitPaid,
+  splitPaidByMetric,
 } from "../target-report";
 
 const DAY_MS = 86400 * 1000;
@@ -34,14 +41,17 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 // A result with a failed call in it is retried sooner than a good one.
 const PARTIAL_TTL_MS = 10 * 60 * 1000;
 const MAX_AD_ACCOUNTS = 5;
+const MEDIA_LIMIT = 100;
+const YOUTUBE_LIMIT = 50;
+const COVERAGE_NOTE = "The 28-day count is missing: there were too many posts to list";
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const seconds = (iso) => Math.floor(Date.parse(`${iso}T00:00:00.000Z`) / 1000);
 
 /** The account's recent posts, each with its live boosts when Meta allows it. */
 export async function fetchMediaWithBoosts(igId, accountId) {
-  const fields = "id,caption,permalink,timestamp,media_type,media_product_type";
-  const get = (f) => graphRequest(`/${igId}/media`, { fields: f, limit: 100 }, accountId);
+  const fields = "id,caption,permalink,timestamp,media_type,media_product_type,like_count,comments_count";
+  const get = (f) => graphRequest(`/${igId}/media`, { fields: f, limit: MEDIA_LIMIT }, accountId);
   try {
     const res = await get(`${fields},boost_ads_list`);
     const posts = res?.data || [];
@@ -77,6 +87,24 @@ async function fetchBoostAds(posts, accountId, now) {
   } catch {
     return { ads: [], readable: false };
   }
+}
+
+/** One post's lifetime numbers so far; null where Meta gave none. */
+async function fetchPostNumbers(post, accountId) {
+  const raw = await graphRequest(`/${post.id}/insights`, { metric: "views,saved,shares,total_interactions" }, accountId)
+    .then((res) =>
+      Object.fromEntries((res?.data || []).map((e) => [e.name, num(e.values?.[0]?.value ?? e.total_value?.value)]))
+    )
+    .catch(() => fetchDeepPostInsights(post.id, post.media_type, post.media_product_type, accountId))
+    .catch(() => ({}));
+  return {
+    views: num(raw.views),
+    interactions: num(raw.total_interactions),
+    likes: num(post.like_count),
+    comments: num(post.comments_count),
+    saves: num(raw.saved),
+    shares: num(raw.shares),
+  };
 }
 
 async function fetchInstagramData(accountId, { week, month }, now) {
@@ -115,15 +143,29 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       })
     ).then(splitPaid);
   const flow = (w) => attempt("flow", insight("follows_and_unfollows", w, "follow_type")).then(splitFollowFlow);
+  const PARTS = "likes,comments,saves,shares";
+  const parts = (w) =>
+    attempt(
+      "parts",
+      insight(PARTS, w, "media_product_type").catch((err) => {
+        if (classifyMetaError(err).kind !== "unsupported") throw err;
+        return insight(PARTS, w);
+      })
+    ).then(splitPaidByMetric);
 
-  const [viewsWeek, viewsMonth, interactionsWeek, interactionsMonth, flowWeek, flowMonth] = await Promise.all([
-    split("views", "views", week),
-    split("views", "views", month),
-    split("interactions", "total_interactions", week),
-    split("interactions", "total_interactions", month),
-    flow(week),
-    flow(month),
-  ]);
+  const [viewsWeek, viewsMonth, interactionsWeek, interactionsMonth, flowWeek, flowMonth, partsWeek, partsMonth, repostsWeek, repostsMonth] =
+    await Promise.all([
+      split("views", "views", week),
+      split("views", "views", month),
+      split("interactions", "total_interactions", week),
+      split("interactions", "total_interactions", month),
+      flow(week),
+      flow(month),
+      parts(week),
+      parts(month),
+      split("reposts", "reposts", week),
+      split("reposts", "reposts", month),
+    ]);
 
   const historyDays = Math.round((Date.parse(today) - Date.parse(month.startDate)) / DAY_MS) + 2;
   // Meta only returns follower_count for about the last 30 days.
@@ -156,17 +198,39 @@ async function fetchInstagramData(accountId, { week, month }, now) {
     today,
   }).filter((b) => boostOverlaps(b, { startDate: month.startDate, endDate: shownUntil }));
   const weekBoosts = boosts.filter((b) => boostOverlaps(b, week));
+  const boostedIds = new Set(weekBoosts.map((b) => b.mediaId).filter(Boolean));
+
+  // The week's posts with their numbers so far, for the post list.
+  const weekPosts = media
+    ? await Promise.all(
+        itemsIn(posts, week, (p) => p.timestamp)
+          .filter(instagramFormat)
+          .map(async (p) => ({
+            id: String(p.id),
+            title: String(p.caption || "").split("\n")[0].trim().slice(0, 80),
+            permalink: p.permalink || "",
+            publishedAt: p.timestamp,
+            format: instagramFormat(p),
+            boosted: boostedIds.has(String(p.id)),
+            ...(await fetchPostNumbers(p, accountId)),
+          }))
+      )
+    : null;
+
   const useLive = today <= addDays(week.endDate, 1);
   for (const boost of weekBoosts) {
     boost.inWeek = true;
     let live = null;
     if (useLive && boost.mediaId) {
       const post = posts.find((p) => String(p.id) === boost.mediaId);
-      const raw = await fetchDeepPostInsights(boost.mediaId, post?.media_type, post?.media_product_type, accountId);
-      live = { views: num(raw.views), interactions: num(raw.total_interactions) };
+      live = weekPosts?.find((p) => p.id === boost.mediaId) || (post ? await fetchPostNumbers(post, accountId) : null);
     }
     boost.organic = organicInWeek(boost, week, history, live, today);
   }
+
+  const formats = ["reel", "carousel", "static"];
+  const count = (w) =>
+    media ? countFormats(posts, w, { formats, formatOf: instagramFormat, dateOf: (p) => p.timestamp, limit: MEDIA_LIMIT }) : null;
 
   const warnings = [];
   const paid = (viewsWeek.paid || 0) + (interactionsWeek.paid || 0);
@@ -191,11 +255,19 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       flow: { week: flowWeek, month: flowMonth, reason: errors.flow || null },
       views: { week: viewsWeek, month: viewsMonth, reason: errors.views || null },
       interactions: { week: interactionsWeek, month: interactionsMonth, reason: errors.interactions || null },
+      parts: {
+        week: { ...partsWeek, reposts: repostsWeek },
+        month: { ...partsMonth, reposts: repostsMonth },
+        reason: errors.parts || null,
+      },
+      content: { week: count(week), month: count(month), reason: errors.media || null, monthNote: COVERAGE_NOTE },
       weekBoosts,
     },
     boosts,
+    posts: weekPosts && { platform: "instagram", items: weekPosts, average: averagePerPost(weekPosts, "instagram") },
     warnings,
-    partial: Object.keys(errors).length > 0,
+    // Many accounts can't be asked for reposts; that alone isn't a failure.
+    partial: Object.keys(errors).some((k) => k !== "reposts"),
   };
 }
 
@@ -205,6 +277,37 @@ function totalChange(history, window, key) {
   const before = on(addDays(window.startDate, -1));
   const after = on(window.endDate);
   return before == null || after == null ? null : after - before;
+}
+
+/** Uploads by format, and the week's videos with their numbers so far. */
+async function fetchYouTubeUploads(account, { week, month }) {
+  const token = await getYouTubeTokenData(account.id).catch(() => null);
+  const channel = account.youtubeChannel || token?.channelId || "";
+  if (!channel) return { content: { reason: "No YouTube channel is set for this account" }, posts: null };
+  const analytics = await fetchYouTubeChannelAnalytics(channel).catch((err) => {
+    console.error(`[Target Report] [${account.id}] YouTube uploads:`, err.message);
+    return null;
+  });
+  if (!analytics) return { content: { reason: "The channel's videos couldn't be read" }, posts: null };
+
+  const videos = analytics.recentVideos || [];
+  const formatOf = (v) => (v.isShort ? "short" : "long");
+  const count = (w) => countFormats(videos, w, { formats: ["long", "short"], formatOf, dateOf: (v) => v.publishedAt, limit: YOUTUBE_LIMIT });
+  const items = itemsIn(videos, week, (v) => v.publishedAt).map((v) => ({
+    id: v.id,
+    title: v.title,
+    permalink: v.url,
+    publishedAt: v.publishedAt,
+    format: formatOf(v),
+    boosted: false,
+    views: num(v.views),
+    likes: num(v.likes),
+    comments: num(v.comments),
+  }));
+  return {
+    content: { week: count(week), month: count(month), reason: null, monthNote: COVERAGE_NOTE },
+    posts: { platform: "youtube", items, average: averagePerPost(items, "youtube") },
+  };
 }
 
 async function fetchYouTubeData(accountId, { week, month }, now) {
@@ -258,8 +361,10 @@ async function fetchYouTubeData(accountId, { week, month }, now) {
 
 const inFlight = new Map();
 
-async function loadAccountData(accountId, windows, { force, maxAgeMs, now }) {
-  const key = `target_report_${windows.week.startDate}`;
+async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
+  const accountId = account.id;
+  // v2: rows and post lists added in December 2026.
+  const key = `target_report_v2_${windows.week.startDate}`;
   if (!force) {
     const hit = await getCachedMetaResponse(accountId, key, { ttlMs: maxAgeMs });
     if (hit?.data && (!hit.data.partial || Date.now() - Date.parse(hit.fetchedAt) < PARTIAL_TTL_MS)) return hit.data;
@@ -268,11 +373,16 @@ async function loadAccountData(accountId, windows, { force, maxAgeMs, now }) {
   if (inFlight.has(flightKey)) return inFlight.get(flightKey);
 
   const task = (async () => {
-    const [meta, youtube] = await Promise.all([fetchInstagramData(accountId, windows, now), fetchYouTubeData(accountId, windows, now)]);
+    const [meta, youtube, uploads] = await Promise.all([
+      fetchInstagramData(accountId, windows, now),
+      fetchYouTubeData(accountId, windows, now),
+      fetchYouTubeUploads(account, windows),
+    ]);
     const data = {
       ig: meta.ig,
-      yt: youtube.yt,
+      yt: { ...youtube.yt, content: uploads.content },
       boosts: meta.boosts,
+      posts: [meta.posts, uploads.posts].filter(Boolean),
       warnings: meta.warnings || [],
       partial: meta.partial || youtube.partial,
       fetchedAt: now.toISOString(),
@@ -320,11 +430,17 @@ export async function loadTargetReport(
 
   const loaded = await Promise.all(
     shown.map(async (b) => {
-      if (!b.account) return [b.brandKey, { ig: null, yt: null, boosts: [], warnings: [] }];
-      const data = await loadAccountData(b.account.id, windows, { force, maxAgeMs, now }).catch((err) => {
+      if (!b.account) return [b.brandKey, { ig: null, yt: null, boosts: [], posts: [], warnings: [] }];
+      const data = await loadAccountData(b.account, windows, { force, maxAgeMs, now }).catch((err) => {
         console.error(`[Target Report] [${b.account.id}]`, err);
         const reason = "Data couldn't be loaded";
-        return { ig: { connected: false, reason }, yt: { week: null, month: null, reason }, boosts: [], warnings: [] };
+        return {
+          ig: { connected: false, reason },
+          yt: { week: null, month: null, reason, content: { reason } },
+          boosts: [],
+          posts: [],
+          warnings: [],
+        };
       });
       return [b.brandKey, data];
     })
@@ -338,6 +454,8 @@ export async function loadTargetReport(
     brands: shown.map((b) => ({ brandKey: b.brandKey, label: b.label })),
     rows: buildTargetReport({ sheetRows, brands }),
     boosts: shown.flatMap((b) => brands[b.brandKey].boosts.map((boost) => ({ ...label(b), ...boost, dates: boostDates(boost) }))),
+    // The week's posts per branch and platform, for the drop-down lists.
+    posts: shown.flatMap((b) => (brands[b.brandKey].posts || []).map((list) => ({ ...label(b), ...list }))),
     warnings: shown.flatMap((b) => brands[b.brandKey].warnings.map((message) => ({ ...label(b), message }))),
     sheetUrl: getTargetSheetEditUrl(),
     // The oldest branch decides how fresh the page may claim to be.

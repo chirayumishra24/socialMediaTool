@@ -54,7 +54,25 @@ export function isShareableWeek(startDate, now = new Date()) {
  */
 export function toSharedReport(report, share) {
   const allowed = (item) => share.brandKeys.includes(item.brandKey);
-  const cell = (c) => ({ display: c.display, progress: { pct: c.progress.pct, status: c.progress.status } });
+  const cell = (c) => ({
+    value: c.value,
+    display: c.display,
+    difference: c.difference ?? null,
+    progress: { pct: c.progress.pct, status: c.progress.status },
+  });
+  const post = (p) => ({
+    id: p.id,
+    title: p.title,
+    permalink: p.permalink,
+    publishedAt: p.publishedAt,
+    format: p.format,
+    boosted: p.boosted,
+    views: p.views ?? null,
+    likes: p.likes ?? null,
+    comments: p.comments ?? null,
+    saves: p.saves ?? null,
+    shares: p.shares ?? null,
+  });
   return {
     platforms: share.platforms,
     week: report.week,
@@ -76,6 +94,7 @@ export function toSharedReport(report, share) {
         monthly: cell(r.monthly),
         unfollowers: r.unfollowers,
         removed: r.removed,
+        part: Boolean(r.part),
         // When a number is missing, the reason can describe our setup.
         notes: r.weekly.value == null ? [] : r.weekly.notes,
       })),
@@ -87,5 +106,13 @@ export function toSharedReport(report, share) {
           dates: b.dates,
         }))
       : [],
+    posts: (report.posts || [])
+      .filter((p) => allowed(p) && share.platforms.includes(p.platform))
+      .map((p) => ({
+        brandKey: p.brandKey,
+        platform: p.platform,
+        items: p.items.map(post),
+        average: { posts: p.average.posts, values: p.average.values },
+      })),
   };
 }

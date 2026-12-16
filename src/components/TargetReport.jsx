@@ -10,40 +10,58 @@ const STATUS_CELL = {
   "on-track": "bg-amber-50 text-amber-800",
   behind: "bg-rose-50 text-rose-800",
 };
+const STATUS_WORD = { achieved: "Met", "on-track": "Close", behind: "Below" };
 
 const STATUS_KEY = [
   { status: "achieved", label: "Target met" },
-  { status: "on-track", label: "70% or more" },
-  { status: "behind", label: "Below 70%" },
+  { status: "on-track", label: "Close to target" },
+  { status: "behind", label: "Below target" },
 ];
 // Tells the two platforms apart at a glance.
 const PLATFORM_CELL = { instagram: "bg-[#FCEBF4]", youtube: "bg-[#FDECEA]" };
 const PLATFORM_TEXT = { instagram: "text-[#A3195B]", youtube: "text-[#B3140A]" };
+const FORMAT_LABELS = { reel: "Reel", carousel: "Carousel", static: "Static", long: "Long video", short: "Short" };
+const POST_COLUMNS = {
+  instagram: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["saves", "Saves"], ["shares", "Shares"]],
+  youtube: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"]],
+};
 
 const show = (v) => (typeof v === "number" ? v.toLocaleString("en-IN") : v);
-const metricLabel = (row) => row.metricLabel.replace(/^followers\s+growth$/i, "Followers Growth");
+const metricLabel = (row) =>
+  row.metricLabel.replace(/^followers\s+growth$/i, "Followers Growth").replace(/^impressions?$/i, "Views");
+const signed = (n) => (n > 0 ? `+${show(n)}` : n < 0 ? `−${show(-n)}` : "0");
+const postDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Fixed shares of the width, so the table always fits and text wraps instead.
-const COLUMNS = [
-  { title: "Brand", width: "w-[9%]" },
-  { title: "Metric", width: "w-[11%]" },
-  { title: "Weekly Target", width: "w-[7%]", target: true },
-  { title: "Monthly Target", width: "w-[9%]", target: true },
-  { title: "3-Month Target", width: "w-[9%]" },
-  { title: "Year-End Target", width: "w-[13%]" },
-  { title: "Unfollowers", width: "w-[10%]" },
-  { title: "Boosted post (which and when)", width: "w-[14%]" },
-  { title: "Average Weekly", width: "w-[9%]", period: "week" },
-  { title: "Average Monthly", width: "w-[9%]", period: "month" },
-];
+const COLUMN_WIDTHS = ["8%", "9%", "5%", "7%", "7%", "5%", "7%", "7%", "8%", "7%", "8%", "8%", "14%"];
 const LINE = "border border-slate-300";
 
-function Actual({ cell, removed = 0 }) {
+const Dash = () => <span className="text-slate-400" aria-hidden="true">–</span>;
+const orDash = (text) => text || <Dash />;
+const statusClass = (cell) => STATUS_CELL[cell.progress.status] || "text-slate-900";
+
+/** The number achieved; why one is missing stays in the data notes. */
+function Achieved({ cell }) {
+  return cell.value == null ? <span className="text-sm font-normal text-slate-600">Not available</span> : show(cell.value);
+}
+
+function Difference({ cell }) {
+  if (cell.difference == null) return <Dash />;
+  return <span className={cell.difference < 0 ? "text-rose-700" : "text-emerald-700"}>{signed(cell.difference)}</span>;
+}
+
+/** Target vs actual for both periods, in words. */
+function Verdict({ row }) {
+  const lines = [["Weekly", row.weekly], ["Monthly", row.monthly]].filter(([, c]) => STATUS_WORD[c.progress.status]);
+  if (!lines.length) return <Dash />;
   return (
-    <>
-      {cell.display == null ? <span className="text-sm font-normal text-slate-600">Not available</span> : show(cell.display)}
-      {removed > 0 && <span className="block text-xs font-normal text-slate-700">{show(removed)} boosted, left out</span>}
-    </>
+    <ul className="space-y-1">
+      {lines.map(([period, c]) => (
+        <li key={period} className={`rounded px-1.5 py-0.5 font-semibold ${STATUS_CELL[c.progress.status]}`}>
+          {period}: {STATUS_WORD[c.progress.status]}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -74,46 +92,123 @@ function BlockTitle({ row }) {
   );
 }
 
-const orDash = (text) => text || <span className="text-slate-400" aria-hidden="true">–</span>;
-const statusClass = (cell) => STATUS_CELL[cell.progress.status] || "text-slate-900";
+function MetricName({ row }) {
+  return row.part ? <span className="block pl-3 font-medium text-slate-700">{metricLabel(row)}</span> : metricLabel(row);
+}
+
+/** The week's posts, opened on demand, with the average per post. */
+function PostList({ list }) {
+  const columns = POST_COLUMNS[list.platform] || [];
+  const noun = list.platform === "youtube" ? "video" : "post";
+  const cell = "border-t border-slate-200 px-2 py-1.5";
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-slate-900 hover:bg-slate-50">
+        <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+        {list.platform === "youtube" ? "Videos" : "Posts"} this week ({list.items.length})
+      </summary>
+      {list.items.length ? (
+        <div className="px-3 pb-3">
+          <table className="w-full table-fixed border-collapse text-left">
+            <thead className="text-slate-700">
+              <tr>
+                <th scope="col" className="w-[9%] px-2 py-1.5 font-semibold">Date</th>
+                <th scope="col" className="w-[10%] px-2 py-1.5 font-semibold">Type</th>
+                <th scope="col" className="px-2 py-1.5 font-semibold">{noun === "video" ? "Video" : "Post"}</th>
+                {columns.map(([key, title]) => (
+                  <th key={key} scope="col" className="w-[9%] px-2 py-1.5 text-right font-semibold">{title}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((p) => (
+                <tr key={p.id}>
+                  <td className={cell}>{postDate(p.publishedAt)}</td>
+                  <td className={cell}>{FORMAT_LABELS[p.format] || p.format}</td>
+                  <td className={cell}>
+                    {p.permalink ? (
+                      <a href={p.permalink} target="_blank" rel="noopener noreferrer" className="text-indigo-700 underline underline-offset-2 hover:text-indigo-900">
+                        {p.title || `View ${noun}`}
+                      </a>
+                    ) : p.title}
+                    {p.boosted && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">Boosted</span>}
+                  </td>
+                  {columns.map(([key]) => (
+                    <td key={key} className={`${cell} text-right tabular-nums`}>{p[key] == null ? <Dash /> : show(p[key])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-100 font-bold text-slate-900">
+                <th scope="row" colSpan={3} className={`${cell} border-slate-300`}>
+                  Average per {noun}
+                  <span className="block text-xs font-medium text-slate-700">
+                    {list.average.posts} {noun}{list.average.posts === 1 ? "" : "s"}
+                    {list.items.some((p) => p.boosted) ? ", boosted left out" : ""}
+                  </span>
+                </th>
+                {columns.map(([key]) => (
+                  <td key={key} className={`${cell} border-slate-300 text-right tabular-nums`}>
+                    {list.average.values[key] == null ? <Dash /> : show(list.average.values[key])}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+          <p className="mt-2 text-xs text-slate-600">Numbers so far, since each {noun} went live.</p>
+        </div>
+      ) : (
+        <p className="px-3 pb-3 text-slate-600">No {noun}s were published this week.</p>
+      )}
+    </details>
+  );
+}
 
 /** One brand on one platform: its name spans the metric rows, as in the sheet. */
-function Block({ rows, boosts }) {
+function Block({ rows, boosts, posts }) {
   const text = `${LINE} px-2 py-2.5 xl:px-3`;
+  const number = `${text} whitespace-nowrap text-center tabular-nums`;
   return (
     <tbody className="border-b-2 border-slate-800 last:border-b-0">
       {rows.map((row, i) => (
-        <tr key={row.id}>
+        <tr key={row.id} className={row.part ? "bg-slate-50/60" : ""}>
           {i === 0 && (
             <th scope="rowgroup" rowSpan={rows.length} className={`${text} border-r-2 border-r-slate-800 text-left ${PLATFORM_CELL[row.platform] || "bg-slate-50"}`}>
               <BlockTitle row={row} />
             </th>
           )}
-          <th scope="row" className={`${text} text-left font-semibold text-slate-900`}>{metricLabel(row)}</th>
-          <td className={text}>{orDash(row.targets.weekly)}</td>
-          <td className={text}>{orDash(row.targets.monthly)}</td>
+          <th scope="row" className={`${text} text-left font-semibold text-slate-900`}><MetricName row={row} /></th>
+          <td className={`${number} bg-[#FFFBEA]`}>{orDash(row.targets.weekly)}</td>
+          <td className={`${number} font-bold xl:text-base ${statusClass(row.weekly)}`}><Achieved cell={row.weekly} /></td>
+          <td className={`${number} font-semibold`}><Difference cell={row.weekly} /></td>
+          <td className={`${number} border-l-2 border-l-slate-800 bg-[#FFFBEA]`}>{orDash(row.targets.monthly)}</td>
+          <td className={`${number} font-bold xl:text-base ${statusClass(row.monthly)}`}><Achieved cell={row.monthly} /></td>
+          <td className={`${number} font-semibold`}><Difference cell={row.monthly} /></td>
+          <td className={`${text} border-l-2 border-l-slate-800 text-xs`}><Verdict row={row} /></td>
           <td className={text}>{orDash(row.targets.quarter)}</td>
           <td className={text}>{orDash(row.targets.yearEnd)}</td>
           <td className={`${text} whitespace-pre-line`}>{orDash(row.unfollowers)}</td>
           {i === 0 && (
             <td rowSpan={rows.length} className={`${text} align-top`}>
-              {row.platform === "instagram" ? <BoostList boosts={boosts} /> : orDash("")}
+              {row.platform === "instagram" ? <BoostList boosts={boosts} /> : <Dash />}
             </td>
           )}
-          <td className={`${text} text-center text-sm font-bold tabular-nums xl:text-base ${statusClass(row.weekly)}`}><Actual cell={row.weekly} removed={row.removed} /></td>
-          <td className={`${text} text-center text-sm font-bold tabular-nums xl:text-base ${statusClass(row.monthly)}`}><Actual cell={row.monthly} /></td>
         </tr>
       ))}
+      {posts && (
+        <tr>
+          <td colSpan={COLUMN_WIDTHS.length} className={`${LINE} p-0`}><PostList list={posts} /></td>
+        </tr>
+      )}
     </tbody>
   );
 }
 
-/** The same block for narrow screens, where ten columns can't fit. */
-function BlockCard({ rows, boosts, report }) {
+/** The same block below 1280 px, where thirteen columns can't fit. */
+function BlockCard({ rows, boosts, posts, report }) {
   const facts = (row) =>
     [
-      ["Weekly Target", row.targets.weekly],
-      ["Monthly Target", row.targets.monthly],
       ["3-Month Target", row.targets.quarter],
       ["Year-End Target", row.targets.yearEnd],
       ["Unfollowers", row.unfollowers],
@@ -123,25 +218,31 @@ function BlockCard({ rows, boosts, report }) {
       <h2 className={`border-b-2 border-slate-800 px-4 py-3 ${PLATFORM_CELL[rows[0].platform] || "bg-slate-50"}`}><BlockTitle row={rows[0]} /></h2>
       {rows.map((row) => (
         <div key={row.id} className="border-b border-slate-300 last:border-b-0">
-          <h3 className="px-4 pt-3 font-bold text-slate-900">{metricLabel(row)}</h3>
-          <dl className="grid grid-cols-2 gap-px border-y border-slate-300 bg-slate-300 mt-2">
-            {[["Average Weekly", row.weekly, report.week, row.removed], ["Average Monthly", row.monthly, report.month, 0]].map(([title, cell, period, removed]) => (
-              <div key={title} className="bg-white">
-                <div className={`h-full px-4 py-2 ${statusClass(cell)}`}>
-                  <dt className="text-xs text-slate-700">{title}, {period.label}</dt>
-                  <dd className="text-base font-bold tabular-nums"><Actual cell={cell} removed={removed} /></dd>
+          <h3 className={`px-4 pt-3 font-bold text-slate-900 ${row.part ? "pl-7" : ""}`}>{metricLabel(row)}</h3>
+          <dl className="mt-2 grid grid-cols-2 gap-px border-y border-slate-300 bg-slate-300">
+            {[["Weekly", row.weekly, row.targets.weekly, report.week], ["Monthly", row.monthly, row.targets.monthly, report.month]].map(([title, cell, target, period]) => (
+              <div key={title} className={`px-4 py-2 ${statusClass(cell)} ${cell.progress.status in STATUS_CELL ? "" : "bg-white"}`}>
+                <dt className="text-xs text-slate-700">{title}, {period.label}</dt>
+                <dd className="text-base font-bold tabular-nums"><Achieved cell={cell} /></dd>
+                {target && (
+                  <dd className="text-xs text-slate-700">
+                    Target {target}
+                    {cell.difference != null && <> · <Difference cell={cell} /></>}
+                  </dd>
+                )}
+              </div>
+            ))}
+          </dl>
+          {facts(row).length > 0 && (
+            <dl className="space-y-1 px-4 py-3">
+              {facts(row).map(([title, value]) => (
+                <div key={title} className="flex justify-between gap-4">
+                  <dt className="shrink-0 text-slate-600">{title}</dt>
+                  <dd className="whitespace-pre-line text-right">{value}</dd>
                 </div>
-              </div>
-            ))}
-          </dl>
-          <dl className="space-y-1 px-4 py-3">
-            {facts(row).map(([title, value]) => (
-              <div key={title} className="flex justify-between gap-4">
-                <dt className="shrink-0 text-slate-600">{title}</dt>
-                <dd className="whitespace-pre-line text-right">{value}</dd>
-              </div>
-            ))}
-          </dl>
+              ))}
+            </dl>
+          )}
         </div>
       ))}
       {rows[0].platform === "instagram" && (
@@ -150,19 +251,29 @@ function BlockCard({ rows, boosts, report }) {
           <BoostList boosts={boosts} />
         </div>
       )}
+      {posts && (
+        <div className="overflow-x-auto border-t border-slate-300 text-xs">
+          <PostList list={posts} />
+        </div>
+      )}
     </section>
   );
 }
 
-/** The Target Dashboard matrix: same columns, same order as the sheet. */
+/** The target matrix: targets, achieved and difference side by side. */
 function ReportTable({ report }) {
   const byKey = new Map();
   for (const row of report.rows) {
     const key = `${row.brandKey}:${row.platform}`;
     byKey.set(key, [...(byKey.get(key) || []), row]);
   }
-  const blocks = [...byKey].map(([key, rows]) => ({ key, rows, boosts: report.boosts.filter((b) => b.brandKey === rows[0].brandKey) }));
-  // The same caveat often covers several metrics of a block: say it once.
+  const blocks = [...byKey].map(([key, rows]) => ({
+    key,
+    rows,
+    boosts: report.boosts.filter((b) => b.brandKey === rows[0].brandKey),
+    posts: (report.posts || []).find((p) => p.brandKey === rows[0].brandKey && p.platform === rows[0].platform) || null,
+  }));
+  // Caveats stay out of the table; the same one often covers several metrics.
   const notes = blocks.flatMap(({ key, rows }) =>
     [...new Set(rows.flatMap((r) => r.notes || []))].map((text) => ({
       key: `${key}:${text}`,
@@ -171,36 +282,58 @@ function ReportTable({ report }) {
       text,
     }))
   );
+  const warnings = report.warnings || [];
+  const head = "border border-slate-400 px-1.5 py-2 text-center align-middle text-xs font-bold 2xl:px-2 2xl:text-sm";
 
   return (
     <>
-      <div className="hidden overflow-hidden rounded-xl border-2 border-slate-800 bg-white lg:block">
-      <table className="-m-px w-[calc(100%+2px)] table-fixed border-collapse text-[0.8125rem] text-slate-800 [overflow-wrap:anywhere] xl:text-sm">
-        <thead className="border-b-2 border-slate-800 bg-[#FFF2CC] text-slate-900">
-          <tr>
-            {COLUMNS.map((c) => (
-              <th key={c.title} scope="col" className={`${c.width} border border-slate-400 px-2 py-3 text-center align-middle font-bold ${c.target ? "bg-[#FFE45C]" : ""}`}>
-                {c.title}
-                {c.period && <span className="block text-xs font-medium text-slate-700">{report[c.period].label}</span>}
+      <div className="hidden overflow-hidden rounded-xl border-2 border-slate-800 bg-white xl:block">
+        <table className="-m-px w-[calc(100%+2px)] table-fixed border-collapse text-[0.8125rem] text-slate-800 [overflow-wrap:break-word]">
+          <colgroup>
+            {COLUMN_WIDTHS.map((w, i) => <col key={i} style={{ width: w }} />)}
+          </colgroup>
+          <thead className="border-b-2 border-slate-800 bg-[#FFF2CC] text-slate-900">
+            <tr>
+              <th scope="col" rowSpan={2} className={head}>Brand</th>
+              <th scope="col" rowSpan={2} className={head}>Metric</th>
+              <th scope="colgroup" colSpan={3} className={`${head} bg-[#FFE45C]`}>
+                Weekly<span className="block text-xs font-medium text-slate-700">{report.week.label}</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        {blocks.map(({ key, rows, boosts }) => <Block key={key} rows={rows} boosts={boosts} />)}
-      </table>
+              <th scope="colgroup" colSpan={3} className={`${head} border-l-2 border-l-slate-800 bg-[#FFE45C]`}>
+                Monthly<span className="block text-xs font-medium text-slate-700">{report.month.label}</span>
+              </th>
+              <th scope="col" rowSpan={2} className={`${head} border-l-2 border-l-slate-800`}>Target vs Actual</th>
+              <th scope="col" rowSpan={2} className={head}>3-Month Target</th>
+              <th scope="col" rowSpan={2} className={head}>Year-End Target</th>
+              <th scope="col" rowSpan={2} className={head}>Unfollowers</th>
+              <th scope="col" rowSpan={2} className={head}>Boosted post (which and when)</th>
+            </tr>
+            <tr>
+              {["Target", "Achieved", "Difference", "Target", "Achieved", "Difference"].map((title, i) => (
+                <th key={i} scope="col" className={`${head} ${i === 3 ? "border-l-2 border-l-slate-800" : ""}`}>{title}</th>
+              ))}
+            </tr>
+          </thead>
+          {blocks.map(({ key, rows, boosts, posts }) => <Block key={key} rows={rows} boosts={boosts} posts={posts} />)}
+        </table>
       </div>
-      <div className="space-y-5 lg:hidden">
-        {blocks.map(({ key, rows, boosts }) => <BlockCard key={key} rows={rows} boosts={boosts} report={report} />)}
+      <div className="space-y-5 xl:hidden">
+        {blocks.map(({ key, rows, boosts, posts }) => <BlockCard key={key} rows={rows} boosts={boosts} posts={posts} report={report} />)}
       </div>
-      {notes.length > 0 && (
-        <section className="text-sm text-slate-700">
-          <h2 className="font-bold text-slate-900">Notes</h2>
+      {notes.length + warnings.length > 0 && (
+        <details className="text-sm text-slate-700">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-900">
+            Data notes ({notes.length + warnings.length})
+          </summary>
           <ul className="mt-1 space-y-1">
+            {warnings.map((w) => (
+              <li key={`${w.brandKey}:${w.message}`}><span className="font-semibold text-slate-900">{w.brandLabel}:</span> {w.message}</li>
+            ))}
             {notes.map((n) => (
               <li key={n.key}><span className="font-semibold text-slate-900">{n.where}</span> ({n.metrics}): {n.text}</li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
     </>
   );
@@ -327,23 +460,16 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
       {report && (loading || !error) && (
         <div className={`space-y-5 ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
-          <p className="max-w-3xl text-sm text-slate-700">
-            {!report.week.complete && "This week isn't over yet, so its numbers will still grow. "}
-            Average Weekly leaves out boosted posts; Average Monthly covers 28 days and includes them.
-          </p>
-          <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
-            {STATUS_KEY.map((k) => (
-              <li key={k.status} className={`rounded-md border border-current px-2.5 py-1 ${STATUS_CELL[k.status]}`}>{k.label}</li>
-            ))}
-          </ul>
-          </div>
-          {report.warnings?.length > 0 && (
-            <ul className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              {report.warnings.map((w) => (
-                <li key={`${w.brandKey}:${w.message}`}><span className="font-semibold">{w.brandLabel}:</span> {w.message}</li>
+            <p className="max-w-3xl text-sm text-slate-700">
+              {!report.week.complete && "This week isn't over yet. "}
+              Weekly leaves out boosted posts; Monthly covers 28 days and includes them.
+            </p>
+            <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
+              {STATUS_KEY.map((k) => (
+                <li key={k.status} className={`rounded-md border border-current px-2.5 py-1 ${STATUS_CELL[k.status]}`}>{k.label}</li>
               ))}
             </ul>
-          )}
+          </div>
           {rows.length ? (
             <ReportTable report={{ ...report, rows }} />
           ) : (

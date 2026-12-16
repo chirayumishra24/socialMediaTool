@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import {
   addMissingBranches,
   adToBoost,
+  averagePerPost,
   boostOverlaps,
   buildTargetReport,
+  countFormats,
+  instagramFormat,
   describeBoost,
   excludeBoosted,
   followerChange,
@@ -14,6 +17,8 @@ import {
   resolveReportWindows,
   splitFollowFlow,
   splitPaid,
+  splitPaidByMetric,
+  targetDifference,
 } from "../src/lib/target-report.js";
 import { getTargetSheetCsvUrl, matchAccountForBrandKey, parseTargetDashboardCsv } from "../src/lib/targets-sheet.js";
 
@@ -118,9 +123,13 @@ test("organicInWeek is the lifetime difference, and null without a baseline", ()
     { date: "2026-12-13", posts: { 111: { views: 350, interactions: 25 }, 222: { views: 80, interactions: 8 } } },
   ];
   const boost = (p) => ({ mediaId: p.id, publishedAt: p.timestamp });
-  assert.deepEqual(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY), { views: 250, interactions: 15 });
-  assert.deepEqual(organicInWeek(boost(POSTS[1]), WEEK, history, null, TODAY), { views: 80, interactions: 8 });
-  assert.deepEqual(organicInWeek(boost(POSTS[0]), WEEK, history.slice(1), null, TODAY), { views: null, interactions: null });
+  const pick = (o) => ({ views: o.views, interactions: o.interactions });
+  assert.deepEqual(pick(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY)), { views: 250, interactions: 15 });
+  assert.deepEqual(pick(organicInWeek(boost(POSTS[1]), WEEK, history, null, TODAY)), { views: 80, interactions: 8 });
+  assert.deepEqual(pick(organicInWeek(boost(POSTS[0]), WEEK, history.slice(1), null, TODAY)), { views: null, interactions: null });
+  // Snapshots from before likes were saved leave likes unknown, never 0.
+  assert.equal(organicInWeek(boost(POSTS[0]), WEEK, history, null, TODAY).likes, null);
+  assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], { likes: 9 }, "2026-12-14").likes, 9);
   // Two days after the week, the live number already includes later days.
   const live = { views: 500, interactions: 50 };
   assert.equal(organicInWeek(boost(POSTS[1]), WEEK, [], live, TODAY).views, null);
@@ -169,7 +178,9 @@ test("buildTargetReport fills each metric, keeps missing values null and compare
     weekBoosts: [],
   };
   const yt = { week: { views: 1000, likes: null, paidViews: 100 }, month: null, reason: "not yet", note: "runs to 2026-12-11" };
-  const [followers, views, ytViews, likes] = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
+  const report = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
+  const byId = (id) => report.find((r) => r.id === `ccis__${id}`);
+  const [followers, views, ytViews, likes] = ["instagram__followers_growth", "instagram__impressions", "youtube__views", "youtube__likes"].map(byId);
 
   assert.equal(followers.weekly.display, "46 (+1.66%)");
   assert.equal(followers.unfollowers, "Weekly: 14\nMonthly: Not available");
@@ -180,6 +191,108 @@ test("buildTargetReport fills each metric, keeps missing values null and compare
   assert.deepEqual([views.weekly.value, views.weekly.progress.pct, views.monthly.value, views.removed], [5000, 100, 20000, 1000]);
   assert.deepEqual([ytViews.weekly.value, ytViews.removed, ytViews.weekly.notes], [900, 100, ["runs to 2026-12-11"]]);
   assert.deepEqual([likes.weekly.value, likes.weekly.progress.status], [null, "no-data"]);
+  // Achieved minus the target, with no percentage.
+  assert.deepEqual([followers.weekly.value, followers.weekly.difference], [46, -54]);
+  assert.equal(likes.weekly.difference, null);
+});
+
+test("splitPaidByMetric splits each metric of one call", () => {
+  const entry = (name, value, ad) => ({ name, total_value: { value, breakdowns: [{ results: [{ dimension_values: ["AD"], value: ad }, { dimension_values: ["REEL"], value: value - ad }] }] } });
+  assert.deepEqual(splitPaidByMetric({ data: [entry("likes", 100, 10), entry("saves", 5, 0)] }), {
+    likes: { total: 100, paid: 10 },
+    saves: { total: 5, paid: 0 },
+  });
+  assert.deepEqual(splitPaidByMetric(null), {});
+});
+
+test("posts are counted by format, and not at all when the list may be cut short", () => {
+  assert.deepEqual(
+    [
+      { media_product_type: "REELS", media_type: "VIDEO" },
+      { media_product_type: "FEED", media_type: "CAROUSEL_ALBUM" },
+      { media_product_type: "FEED", media_type: "IMAGE" },
+      { media_product_type: "STORY", media_type: "IMAGE" },
+    ].map(instagramFormat),
+    ["reel", "carousel", "static", null]
+  );
+  const posts = [
+    { t: "2026-12-08T10:00:00+0000", f: "reel" },
+    { t: "2026-12-13T23:00:00+0000", f: "reel" },
+    { t: "2026-12-10T10:00:00+0000", f: "static" },
+    { t: "2026-12-14T01:00:00+0000", f: "reel" },
+    { t: "2026-11-30T10:00:00+0000", f: "carousel" },
+  ];
+  const opts = { formats: ["reel", "carousel", "static"], formatOf: (p) => p.f, dateOf: (p) => p.t, limit: 100 };
+  assert.deepEqual(countFormats(posts, WEEK, opts), { reel: 2, carousel: 0, static: 1 });
+  // Five listed, five allowed, none older than the window: can't tell.
+  assert.deepEqual(countFormats(posts.slice(0, 4), WEEK, { ...opts, limit: 4 }), { reel: null, carousel: null, static: null });
+  assert.equal(countFormats(posts, WEEK, { ...opts, limit: 5 }).reel, 2);
+});
+
+test("averagePerPost leaves boosted posts out and skips unknown numbers", () => {
+  const items = [
+    { views: 100, likes: 10, comments: null, saves: 1, shares: 0 },
+    { views: 301, likes: 20, comments: 4, saves: null, shares: 2 },
+    { views: 9000, likes: 900, comments: 90, saves: 90, shares: 90, boosted: true },
+  ];
+  assert.deepEqual(averagePerPost(items, "instagram"), { posts: 2, values: { views: 201, likes: 15, comments: 4, saves: 1, shares: 1 } });
+  assert.deepEqual(averagePerPost([], "youtube"), { posts: 0, values: { views: null, likes: null, comments: null } });
+});
+
+test("targetDifference is achieved minus the lowest target", () => {
+  assert.equal(targetDifference(8500, { min: 8000, max: 10000 }), 500);
+  assert.equal(targetDifference(null, { min: 8000 }), null);
+  assert.equal(targetDifference(5, { min: null }), null);
+});
+
+test("buildTargetReport splits engagement under its row and counts posts per block", () => {
+  const sheetRows = parseTargetDashboardCsv(
+    [
+      ",Brand,Metric,Weekly Target,Monthly Target,3-Month Target,Year-End Target",
+      ",CCIS - Instagram,FOLLOWERS  Growth,100,500,,",
+      ",,Engagement,300,1200,,",
+      ",,Impressions,5k,20k,,",
+      ",CCIS - YouTube,Views,1500,8000,,",
+    ].join("\n")
+  );
+  const split = (total, paid) => ({ total, paid });
+  const ig = {
+    connected: true,
+    followers: { week: { net: 1, pct: null }, month: { net: 2, pct: null } },
+    flow: { week: {}, month: {} },
+    views: { week: split(10, 0), month: split(20, 0) },
+    interactions: { week: split(100, 10), month: split(200, 10) },
+    parts: {
+      week: { likes: split(60, 6), comments: split(10, 1), saves: split(5, 0), shares: split(20, 3), reposts: split(4, 0) },
+      month: { likes: split(120, 6), comments: split(20, 1), saves: split(10, 0), shares: split(40, 3), reposts: split(null, null) },
+    },
+    content: { week: { reel: 2, carousel: 1, static: 0 }, month: { reel: null, carousel: null, static: null }, monthNote: "too many" },
+    weekBoosts: [],
+  };
+  const yt = { week: { views: 1 }, month: { views: 2 }, content: { week: { long: 1, short: 3 }, month: { long: 4, short: 9 } } };
+  const report = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
+  assert.deepEqual(report.map((r) => r.metricKey), [
+    "followers_growth", "engagement", "likes", "comments", "saves", "shares_reposts", "impressions",
+    "reels", "carousels", "static_posts",
+    "views", "long_videos", "shorts",
+  ]);
+  const row = (key) => report.find((r) => r.metricKey === key);
+  assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [54, 6, 120]);
+  assert.equal(row("likes").part, true);
+  assert.equal(row("likes").extra, true);
+  assert.equal(row("engagement").extra, undefined);
+  // Shares and reposts add up; without reposts the month is shares only.
+  assert.deepEqual([row("shares_reposts").weekly.value, row("shares_reposts").monthly.value], [21, 40]);
+  assert.deepEqual([row("reels").weekly.value, row("reels").monthly.value, row("reels").notes], [2, null, ["too many"]]);
+  assert.deepEqual([row("shorts").weekly.value, row("shorts").monthly.value, row("shorts").targets.weekly], [3, 9, ""]);
+  assert.equal(row("reels").weekly.difference, null);
+});
+
+test("added rows say why they are empty when Instagram isn't connected", () => {
+  const sheetRows = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
+  const report = buildTargetReport({ sheetRows, brands: { ccis: { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } } });
+  assert.equal(report.length, 1 + 4 + 3);
+  for (const r of report) assert.deepEqual([r.weekly.value, r.notes], [null, ["Instagram isn't connected"]]);
 });
 
 test("addMissingBranches adds CCWS without targets until the sheet has it", () => {

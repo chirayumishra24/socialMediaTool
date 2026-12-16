@@ -33,7 +33,7 @@ export async function GET(req) {
       ok: true,
       week: report.week,
       month: report.month,
-      rows: report.rows.map((r) => ({
+      rows: report.rows.filter((r) => !r.extra).map((r) => ({
         brand: r.sheetBrand,
         metric: r.metricLabel,
         weekly: r.weekly.display,

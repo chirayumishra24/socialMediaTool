@@ -42,7 +42,17 @@ async function capturePostsAndBoosts(igId, accountId, metricErrors) {
   return {
     ...(Array.isArray(posts) && {
       posts: Object.fromEntries(
-        posts.map((p) => [p.id, { views: p.measured?.views ?? null, interactions: p.measured?.interactions ?? null }])
+        posts.map((p) => [
+          p.id,
+          {
+            views: p.measured?.views ?? null,
+            interactions: p.measured?.interactions ?? null,
+            likes: p.likes ?? null,
+            comments: p.comments ?? null,
+            saves: p.measured?.saves ?? null,
+            shares: p.measured?.shares ?? null,
+          },
+        ])
       ),
     }),
     ...(media?.boostsReadable && { boosts: media.active.map((p) => ({ mediaId: p.id, permalink: p.permalink || "" })) }),

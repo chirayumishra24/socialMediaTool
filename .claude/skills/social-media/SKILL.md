@@ -107,6 +107,12 @@ account, cached).
   `GET /api/cron/target-report` (Bearer `CRON_SECRET`; its own script,
   `docs/target-dashboard-apps-script.gs`, writes that one tab only. The other
   script in `docs/` belongs to a different spreadsheet), and to visitors by `GET /api/shared-report/<token>`.
+- /report adds rows the sheet doesn't have (`extra: true`): Likes, Comments,
+  Saves and Shares & reposts under Engagement (Meta account totals, boosts
+  removed the same way), and posts per format (Reels, Carousels, Static;
+  YouTube Long and Shorts, Shorts = 60 s or less). The cron route leaves them
+  out, so the sheet keeps its own rows. Each block also lists the week's posts
+  with lifetime numbers and an average per post that leaves boosted posts out.
 - Shared links are **public**. Admins make them at `/admin/reports`
   (`report_shares` in Firestore). `toSharedReport` lists every field a visitor
   gets; add to it only what may leave the company.
