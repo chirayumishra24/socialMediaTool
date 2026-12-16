@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-const SOURCE = fs.readFileSync(new URL("../docs/google-sheets-apps-script.gs", import.meta.url), "utf8");
+const SOURCE = fs.readFileSync(new URL("../docs/target-dashboard-apps-script.gs", import.meta.url), "utf8");
 const HEADER = ["", "Brand", "Metric", "Weekly Target", "Monthly Target", "3-Month Target", "Year-End Target", "To be added by Chirayu"];
 
 function runSync({ weeklyHeader, rows, times = 1 }) {
@@ -69,7 +69,7 @@ function runSync({ weeklyHeader, rows, times = 1 }) {
       }),
     },
     SpreadsheetApp: {
-      openById: () => ({
+      getActiveSpreadsheet: () => ({
         getSheetByName: (name) => {
           opened.push(name);
           return sheet;
@@ -137,4 +137,25 @@ test("keeps a number typed in for the same week when the tool has none", () => {
   const { grid } = runSync({ weeklyHeader: "Average \nWeekly\n [Dec 7 - 13]", rows: ROWS });
   assert.equal(grid[2][10], "typed");
   assert.equal(grid[1][10], "52 (+1.9%)");
+});
+
+test("the menu only offers functions that exist, and automatic updates keep one trigger", () => {
+  const menu = [];
+  const ui = { createMenu: () => ui, addItem: (_, fn) => (menu.push(fn), ui), addToUi: () => {}, alert: () => {} };
+  const trigger = (name) => ({ getHandlerFunction: () => name });
+  let triggers = [trigger("syncTargetDashboardScheduled"), trigger("someoneElses")];
+  const context = vm.createContext({
+    SpreadsheetApp: { getUi: () => ui },
+    ScriptApp: {
+      getProjectTriggers: () => [...triggers],
+      deleteTrigger: (t) => (triggers = triggers.filter((x) => x !== t)),
+      newTrigger: (name) => ({ timeBased: () => ({ everyHours: () => ({ create: () => triggers.push(trigger(name)) }) }) }),
+    },
+  });
+  vm.runInContext(SOURCE, context);
+  vm.runInContext("onOpen(); installTargetTrigger(); installTargetTrigger();", context);
+  for (const fn of menu) assert.equal(vm.runInContext("typeof " + fn, context), "function");
+  const names = triggers.map((t) => t.getHandlerFunction());
+  assert.deepEqual(names, ["someoneElses", "syncTargetDashboardScheduled"]);
+  assert.equal(vm.runInContext("typeof " + names[1], context), "function");
 });

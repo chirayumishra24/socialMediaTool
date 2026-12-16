@@ -103,9 +103,10 @@ account, cached).
   28-day numbers include boosts. What couldn't be removed is said in a note.
 - Boosts come from the ad account (needs `ads_read`, not in our OAuth scopes),
   else from `boost_ads_list` seen live and in the daily snapshots.
-- Served to users by `GET /api/targets/report`, to the Sheet's Apps Script by
-  `GET /api/cron/target-report` (Bearer `CRON_SECRET`; it writes that one tab
-  only), and to visitors by `GET /api/shared-report/<token>`.
+- Served to users by `GET /api/targets/report`, to the targets spreadsheet by
+  `GET /api/cron/target-report` (Bearer `CRON_SECRET`; its own script,
+  `docs/target-dashboard-apps-script.gs`, writes that one tab only. The other
+  script in `docs/` belongs to a different spreadsheet), and to visitors by `GET /api/shared-report/<token>`.
 - Shared links are **public**. Admins make them at `/admin/reports`
   (`report_shares` in Firestore). `toSharedReport` lists every field a visitor
   gets; add to it only what may leave the company.
