@@ -100,6 +100,8 @@ test("toSharedReport sends only the chosen branches and platforms, and no intern
   assert.deepEqual(shared.brands, [{ brandKey: "ccis", label: "CCIS" }]);
   assert.deepEqual(shared.rows.map((r) => r.id), ["ccis-instagram", "missing"]);
   assert.deepEqual(shared.rows.map((r) => r.notes), [["organic part isn't known"], []]);
+  // Null, not missing: a visitor sees "Not available", never a blank or 0.
+  assert.deepEqual([shared.rows[0].unfollowersWeek, shared.rows[0].unfollowersMonth], [null, null]);
   assert.deepEqual(shared.boosts.map((b) => b.title), ["A"]);
   assert.deepEqual(shared.boosted.map((b) => [b.brandKey, b.platform, b.views.weekly]), [["ccis", "instagram", 9]]);
   assert.deepEqual(shared.posts.map((p) => `${p.brandKey}:${p.platform}`), ["ccis:instagram"]);

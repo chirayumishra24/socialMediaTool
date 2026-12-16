@@ -93,6 +93,8 @@ export function toSharedReport(report, share) {
         weekly: cell(r.weekly),
         monthly: cell(r.monthly),
         unfollowers: r.unfollowers,
+        unfollowersWeek: r.unfollowersWeek ?? null,
+        unfollowersMonth: r.unfollowersMonth ?? null,
         removed: r.removed,
         part: Boolean(r.part),
         // When a number is missing, the reason can describe our setup.

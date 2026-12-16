@@ -114,6 +114,9 @@ account, cached).
   YouTube Long and Shorts, Shorts = 60 s or less). The cron route leaves them
   out, so the sheet keeps its own rows. Each block also lists the week's posts
   with lifetime numbers and an average per post that leaves boosted posts out.
+- `src/lib/target-report-view.js` holds the display rules (target format, post
+  counts on one line, "1 of 3 met", saved filters). It runs on public pages, so
+  it must not import `target-report.js` or `targets-sheet.js` (sheet id).
 - Shared links are **public**. Admins make them at `/admin/reports`
   (`report_shares` in Firestore). `toSharedReport` lists every field a visitor
   gets; add to it only what may leave the company.
