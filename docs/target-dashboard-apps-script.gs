@@ -16,9 +16,8 @@
  * It writes four columns, found by their header, on rows it recognises by
  * Brand and Metric: "Unfollowers" and "Boosted post (which and when)", which it
  * adds in front of "Average Weekly" the first time, and the two "Average"
- * columns. A branch the tab doesn't have yet (CCWS) is added once below the
- * last row, with blank targets to fill in. Everything else in the tab, and
- * every other tab, is left alone.
+ * columns. It never adds rows: a branch that isn't in the tab (CCWS) stays out.
+ * Everything else in the tab, and every other tab, is left alone.
  *
  * @OnlyCurrentDoc
  */
@@ -117,48 +116,12 @@ function addTargetColumns_(sheet) {
   });
 }
 
-/** Adds the rows of branches that the tab doesn't mention yet. */
-function addMissingBranches_(sheet, rows) {
-  const grid = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getDisplayValues();
-  const headers = grid[0].map(normalizeText_);
-  const brandCol = headers.indexOf("brand") + 1;
-  const metricCol = headers.indexOf("metric") + 1;
-  if (!brandCol || !metricCol) return; // reported by syncTargetDashboard
-  const brands = grid.slice(1).map(function (r) { return normalizeText_(r[brandCol - 1]); });
-
-  const blocks = {};
-  rows.forEach(function (r) {
-    if (!r.branchToAdd) return;
-    const name = normalizeText_(r.branchToAdd);
-    if (brands.some(function (b) { return b.indexOf(name) !== -1; })) return;
-    (blocks[r.brand] = blocks[r.brand] || []).push(r.metric);
-  });
-
-  Object.keys(blocks).forEach(function (brand) {
-    const metrics = blocks[brand];
-    const start = sheet.getLastRow() + 2; // one empty row between blocks, as above
-    const missingRows = start + metrics.length - 1 - sheet.getMaxRows();
-    if (missingRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missingRows);
-    // Look like the last block that has the same platform.
-    const platform = brand.toLowerCase().indexOf("youtube") !== -1 ? "youtube" : "instagram";
-    const like = brands.reduce(function (last, b, i) { return b.indexOf(platform) !== -1 ? i + 2 : last; }, 0);
-    if (like) {
-      const width = sheet.getLastColumn();
-      sheet.getRange(like, 1, metrics.length, width).copyTo(sheet.getRange(start, 1, metrics.length, width), { formatOnly: true });
-    }
-    sheet.getRange(start, brandCol, metrics.length, 1).merge();
-    sheet.getRange(start, brandCol).setValue(brand);
-    metrics.forEach(function (m, i) { sheet.getRange(start + i, metricCol).setValue(m); });
-  });
-}
-
 function syncTargetDashboard(options) {
   const report = fetchTargetReport_(options);
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.TAB);
   if (!sheet) throw new Error('Tab "' + CONFIG.TAB + '" was not found. If the tab was renamed, change TAB at the top of this script.');
 
   addTargetColumns_(sheet);
-  addMissingBranches_(sheet, report.rows);
   const all = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn());
   const grid = all.getDisplayValues();
   const cellNotes = all.getNotes();

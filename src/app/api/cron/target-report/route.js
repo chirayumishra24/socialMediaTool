@@ -35,8 +35,6 @@ export async function GET(req) {
       month: report.month,
       rows: report.rows.map((r) => ({
         brand: r.sheetBrand,
-        // The script adds these rows to the tab, with blank targets.
-        branchToAdd: r.notInSheet ? r.brandLabel : null,
         metric: r.metricLabel,
         weekly: r.weekly.display,
         monthly: r.monthly.display,

@@ -24,10 +24,6 @@ function runSync({ weeklyHeader, rows, times = 1 }) {
   const notes = {};
   const sheet = {
     getLastRow: () => grid.findLastIndex((r) => r.some((v) => v !== "")) + 1,
-    getMaxRows: () => grid.length,
-    insertRowsAfter: (_, n) => {
-      for (let i = 0; i < n; i++) grid.push(grid[0].map(() => ""));
-    },
     getLastColumn: () => Math.max(...grid.map((r) => r.length)),
     insertColumnBefore: (c) => grid.forEach((r) => r.splice(c - 1, 0, "")),
     setColumnWidth: () => {},
@@ -45,7 +41,6 @@ function runSync({ weeklyHeader, rows, times = 1 }) {
           return range;
         },
         copyTo: () => {},
-        merge: () => range,
         setWrap: () => range,
         setHorizontalAlignment: () => range,
         setFontWeight: () => range,
@@ -111,20 +106,12 @@ test("adds two columns before the averages and fills only matched rows", () => {
   grid.slice(3).forEach((row, i) => assert.deepEqual(row.slice(8), ["", "", ...before[i + 3].slice(8)]));
 });
 
-test("adds CCWS once, below the last row, and leaves its targets blank", () => {
-  const ccws = ["Instagram", "YouTube"].flatMap((p) =>
-    ["Views", "Likes"].map((metric) => ({ brand: `CCWS - ${p}`, branchToAdd: "CCWS", metric, weekly: 7, monthly: 9, unfollowers: "", boosts: "", note: "" }))
-  );
-  const { grid, before, result } = runSync({ weeklyHeader: OLD_WEEK, rows: [...ROWS, ...ccws], times: 2 });
-  assert.equal(result.updated, 6);
-  assert.deepEqual(grid.slice(before.length).map((r) => r.map(String).join("|")), [
-    "|||||||||||",
-    "|CCWS - Instagram|Views||||||||7|9",
-    "||Likes||||||||7|9",
-    "|||||||||||",
-    "|CCWS - YouTube|Views||||||||7|9",
-    "||Likes||||||||7|9",
-  ]);
+test("a branch that isn't in the tab, such as CCWS, is never added", () => {
+  const ccws = { brand: "CCWS - Instagram", metric: "Impressions", weekly: 7, monthly: 9, unfollowers: "", boosts: "", note: "" };
+  const { grid, before, result } = runSync({ weeklyHeader: OLD_WEEK, rows: [...ROWS, ccws] });
+  assert.equal(result.updated, 2);
+  assert.equal(grid.length, before.length);
+  assert.ok(!JSON.stringify(grid).includes("CCWS"));
 });
 
 test("running again doesn't add the columns twice", () => {
