@@ -53,10 +53,9 @@ test("only a GET for one shared link skips the session check", () => {
   assert.equal(open("/api/targets/report"), false);
 });
 
-test("canSeeBranch hides a branch from a named login, even a Super Admin", () => {
+test("canSeeBranch shows Super Admins every branch, CCWS included", () => {
   const admin = (sub) => ({ sub, isAdmin: true, roles: ["superadmin"] });
-  assert.equal(canSeeBranch(admin("Aarna@cambridgecourtgroup.com"), "ccws"), false);
-  assert.equal(canSeeBranch(admin("aarna@cambridgecourtgroup.com"), "ccis"), true);
+  assert.deepEqual(["ccws", "ccis"].map((b) => canSeeBranch(admin("aarna@cambridgecourtgroup.com"), b)), [true, true]);
   assert.equal(canSeeBranch(admin("other@example.test"), "ccws"), true);
   // Everyone else follows the branches set for them in Admin.
   const lead = { sub: "lead@example.test", roles: ["auditor"], allowedAccounts: ["ccws"] };
