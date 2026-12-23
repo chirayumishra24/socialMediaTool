@@ -95,10 +95,12 @@ backfilled. Read them through `GET /api/analytics/history`; helpers in
 
 **Weekly target report.** `/report` shows the Google Sheet's "Target Dashboard"
 matrix (same columns, plus Unfollowers and Boosted post) for one Monday–Sunday
-week and the 28 days ending with it. `src/lib/target-report.js` holds the rules,
+week and the last full calendar month before it ends (`lastFullMonth`; a
+December week shows 1–30 November). Meta allows at most 30 days per totals
+call, so months are fetched in parts (`splitRange`) and added up (`mergeTotals`). `src/lib/target-report.js` holds the rules,
 `src/lib/meta/target-report-data.js` the fetching (about 12 Graph calls per
 account, cached).
-- Weekly and 28-day Instagram numbers exclude boosted posts: Meta's `AD` share
+- Weekly and monthly Instagram numbers exclude boosted posts: Meta's `AD` share
   and the boosted post's own organic numbers when daily snapshots cover the
   dates. Boosted views and likes are shown apart, in the Boosted post column
   (`boostedTotals`). What couldn't be removed is said in a note.

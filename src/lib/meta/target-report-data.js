@@ -28,6 +28,7 @@ import {
   countFormats,
   followerChange,
   hasActiveBoost,
+  mergeTotals,
   instagramFormat,
   itemsIn,
   mergeBoosts,
@@ -35,6 +36,7 @@ import {
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
+  splitRange,
 } from "../target-report";
 
 const DAY_MS = 86400 * 1000;
@@ -44,7 +46,7 @@ const PARTIAL_TTL_MS = 10 * 60 * 1000;
 const MAX_AD_ACCOUNTS = 5;
 const MEDIA_LIMIT = 100;
 const YOUTUBE_LIMIT = 50;
-const COVERAGE_NOTE = "The 28-day count is missing: there were too many posts to list";
+const COVERAGE_NOTE = "The monthly count is missing: there were too many posts to list";
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const seconds = (iso) => Math.floor(Date.parse(`${iso}T00:00:00.000Z`) / 1000);
@@ -121,19 +123,24 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       errors[key] ||= classifyMetaError(err).message;
       return null;
     });
+  // A month is longer than Meta allows in one call, so it comes in parts.
   const insight = (metric, w, breakdown) =>
-    graphRequest(
-      `/${igId}/insights`,
-      {
-        metric,
-        period: "day",
-        metric_type: "total_value",
-        breakdown,
-        since: seconds(w.startDate),
-        until: Math.min(seconds(w.endDate) + 86400, nowSec),
-      },
-      accountId
-    );
+    Promise.all(
+      splitRange(w).map((part) =>
+        graphRequest(
+          `/${igId}/insights`,
+          {
+            metric,
+            period: "day",
+            metric_type: "total_value",
+            breakdown,
+            since: seconds(part.startDate),
+            until: Math.min(seconds(part.endDate) + 86400, nowSec),
+          },
+          accountId
+        )
+      )
+    ).then(mergeTotals);
   // If Meta won't split out ads, still take the total: the report says so.
   const split = (key, metric, w) =>
     attempt(
@@ -189,8 +196,9 @@ async function fetchInstagramData(accountId, { week, month }, now) {
   const currentFollowers = num(profile?.followers_count);
   const followers = (w, f) => followerChange({ window: w, history, flow: f, series, currentFollowers, today });
 
-  // The newest report also lists boosts that started after its last day.
-  const shownUntil = addDays(week.endDate, 7) >= today ? today : month.endDate;
+  // From the month's first day to the week's last; the newest report also
+  // lists boosts that started after its last day.
+  const shownUntil = addDays(week.endDate, 7) >= today ? today : week.endDate;
   const boosts = mergeBoosts({
     ads,
     active: (media?.active || []).map((p) => ({ mediaId: p.id, permalink: p.permalink })),
@@ -370,8 +378,8 @@ const inFlight = new Map();
 
 async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   const accountId = account.id;
-  // v2: rows and post lists added in December 2026.
-  const key = `target_report_v2_${windows.week.startDate}`;
+  // v3: the month became a calendar month, which can change within a week.
+  const key = `target_report_v3_${windows.week.startDate}_${windows.month.startDate}`;
   if (!force) {
     const hit = await getCachedMetaResponse(accountId, key, { ttlMs: maxAgeMs });
     if (hit?.data && (!hit.data.partial || Date.now() - Date.parse(hit.fetchedAt) < PARTIAL_TTL_MS)) return hit.data;

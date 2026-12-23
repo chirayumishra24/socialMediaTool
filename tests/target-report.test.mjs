@@ -16,7 +16,10 @@ import {
   hasActiveBoost,
   mergeBoosts,
   organicInWindow,
+  lastFullMonth,
+  mergeTotals,
   resolveReportWindows,
+  splitRange,
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
@@ -35,13 +38,47 @@ const breakdown = (value, pairs) => ({
   data: [{ total_value: { value, breakdowns: [{ results: pairs.map(([d, v]) => ({ dimension_values: [d], value: v })) }] } }],
 });
 
-test("resolveReportWindows defaults to the last complete Monday-Sunday week and its 28 days", () => {
+test("resolveReportWindows defaults to the last complete Monday-Sunday week and the month before it", () => {
   const w = resolveReportWindows(null, NOW);
   assert.deepEqual([w.week.startDate, w.week.endDate, w.week.complete], ["2026-12-07", "2026-12-13", true]);
-  assert.deepEqual([w.month.startDate, w.month.endDate], ["2026-11-16", "2026-12-13"]);
+  assert.deepEqual([w.month.startDate, w.month.endDate, w.month.label], ["2026-11-01", "2026-11-30", "Nov 1 – 30, 2026"]);
   assert.equal(resolveReportWindows("2026-12-15", NOW).week.complete, false);
   assert.equal(resolveReportWindows("2026-12-25", NOW), null);
   assert.equal(resolveReportWindows("nonsense", NOW), null);
+});
+
+test("lastFullMonth is the calendar month that is over by the week's end and by yesterday", () => {
+  const month = (end, today) => [lastFullMonth(end, today).startDate, lastFullMonth(end, today).endDate];
+  assert.deepEqual(month("2026-12-20", "2026-12-23"), ["2026-11-01", "2026-11-30"]);
+  // A week ending on a month's last day reports that month, once it is over.
+  assert.deepEqual(month("2026-11-30", "2026-12-23"), ["2026-11-01", "2026-11-30"]);
+  assert.deepEqual(month("2027-01-03", "2027-01-01"), ["2026-12-01", "2026-12-31"]);
+  assert.deepEqual(month("2027-01-03", "2026-12-31"), ["2026-11-01", "2026-11-30"]);
+  assert.deepEqual(month("2028-03-05", "2028-03-10"), ["2028-02-01", "2028-02-29"]);
+});
+
+test("splitRange keeps each part within Meta's limit and covers every day once", () => {
+  assert.deepEqual(splitRange({ startDate: "2026-12-07", endDate: "2026-12-13" }), [{ startDate: "2026-12-07", endDate: "2026-12-13" }]);
+  assert.deepEqual(splitRange({ startDate: "2026-10-01", endDate: "2026-10-31" }), [
+    { startDate: "2026-10-01", endDate: "2026-10-28" },
+    { startDate: "2026-10-29", endDate: "2026-10-31" },
+  ]);
+  assert.equal(splitRange({ startDate: "2026-02-01", endDate: "2026-02-28" }).length, 1);
+});
+
+test("mergeTotals adds parts up as one total, by metric and by breakdown", () => {
+  const part = (views, ad, likes) => ({
+    data: [
+      { name: "views", total_value: { value: views, breakdowns: [{ results: [{ dimension_values: ["REEL"], value: views - ad }, ...(ad ? [{ dimension_values: ["AD"], value: ad }] : [])] }] } },
+      { name: "likes", total_value: { value: likes } },
+    ],
+  });
+  const merged = splitPaidByMetric(mergeTotals([part(1000, 300, 40), part(200, 0, 5)]));
+  assert.deepEqual(merged, { views: { total: 1200, paid: 300 }, likes: { total: 45, paid: null } });
+  // A part Meta sent without a number makes the whole total unknown, not smaller.
+  assert.equal(splitPaid(mergeTotals([breakdown(10, [["REEL", 10]]), { data: [{}] }])).total, null);
+  const single = breakdown(5, [["REEL", 5]]);
+  assert.equal(mergeTotals([single]), single);
 });
 
 test("splitPaid takes AD as paid and says null when Meta sent no breakdown", () => {

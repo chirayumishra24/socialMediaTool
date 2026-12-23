@@ -691,7 +691,7 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
             <p className="max-w-3xl text-sm text-slate-700">
               {!report.week.complete && "This week isn't over yet. "}
-              Boosted views and likes aren&apos;t counted; they are in the Boosted post column. Monthly covers 28 days.
+              Boosted views and likes aren&apos;t counted; they are in the Boosted post column. Monthly is the last full calendar month.
             </p>
             <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
               {STATUS_KEY.map((k) => (

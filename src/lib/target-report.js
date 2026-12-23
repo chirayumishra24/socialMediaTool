@@ -3,7 +3,8 @@
  *
  * Pure: takes what the Meta and YouTube fetchers returned and works out each
  * row of the matrix. Rules the team asked for:
- *   - the weekly column covers one Monday–Sunday week;
+ *   - the weekly column covers one Monday–Sunday week, the monthly column the
+ *     last full calendar month before it ends;
  *   - numbers exclude boosted posts (paid delivery, and the boosted post's own
  *     organic numbers for those dates); what was left out is shown apart;
  *   - unfollowers are reported beside follower growth;
@@ -17,7 +18,6 @@ import { evaluateTargetProgress } from "./targets-sheet.js";
 import { formatDay, formatWeekLabel, getPresetWeek, getWeekBoundsForDate, isIsoDate, toIsoDate } from "./week-filter.js";
 
 const DAY_MS = 86400 * 1000;
-export const MONTH_DAYS = 28;
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -26,17 +26,67 @@ export function addDays(iso, days) {
 }
 
 /**
- * The Monday–Sunday week to report and the 28 days ending that Sunday.
- * Defaults to the last complete week. Returns null for a bad or future date.
+ * The last calendar month that is over by `endDate` and by yesterday: for a
+ * week in December that is November, 1 to 30.
+ */
+export function lastFullMonth(endDate, today) {
+  const yesterday = addDays(today, -1);
+  const until = endDate < yesterday ? endDate : yesterday;
+  const monthEnd = addDays(until, 1).endsWith("-01") ? until : addDays(`${until.slice(0, 8)}01`, -1);
+  const monthStart = `${monthEnd.slice(0, 8)}01`;
+  return { startDate: monthStart, endDate: monthEnd, label: formatWeekLabel(monthStart, monthEnd) };
+}
+
+/**
+ * The Monday–Sunday week to report and the last full calendar month before it
+ * ends. Defaults to the last complete week. Returns null for a bad or future date.
  */
 export function resolveReportWindows(weekParam, now = new Date()) {
   const today = toIsoDate(now);
   const week = weekParam ? (isIsoDate(weekParam) ? getWeekBoundsForDate(weekParam) : null) : getPresetWeek("last", now);
   if (!week || week.startDate > today) return null;
-  const monthStart = addDays(week.endDate, -(MONTH_DAYS - 1));
+  return { week: { ...week, complete: week.endDate < today }, month: lastFullMonth(week.endDate, today) };
+}
+
+/**
+ * A window cut into parts of at most `maxDays`. Meta refuses account totals
+ * over more than 30 days, and 28 is the longest range this tool has used.
+ */
+export function splitRange({ startDate, endDate }, maxDays = 28) {
+  const parts = [];
+  for (let start = startDate; start <= endDate; start = addDays(start, maxDays)) {
+    const end = addDays(start, maxDays - 1);
+    parts.push({ startDate: start, endDate: end < endDate ? end : endDate });
+  }
+  return parts;
+}
+
+/**
+ * Account totals fetched in parts, added up as if fetched at once. A total or
+ * breakdown is kept only when every part has it: half a month is not a month.
+ */
+export function mergeTotals(payloads) {
+  if (payloads.length === 1) return payloads[0];
+  const entries = payloads.map((p) => p?.data || []);
+  const sum = (values) => (values.every((v) => num(v) != null) ? values.reduce((a, b) => a + b, 0) : undefined);
   return {
-    week: { ...week, complete: week.endDate < today },
-    month: { startDate: monthStart, endDate: week.endDate, label: formatWeekLabel(monthStart, week.endDate) },
+    data: entries[0].map((first, i) => {
+      const same = entries.map((list) => (first.name ? list.find((e) => e.name === first.name) : list[i]));
+      const results = same.map((e) => e?.total_value?.breakdowns?.[0]?.results);
+      const byDimension = new Map();
+      if (results.every(Array.isArray)) {
+        for (const r of results.flat()) {
+          const key = JSON.stringify(r.dimension_values || []);
+          byDimension.set(key, { dimension_values: r.dimension_values, values: [...(byDimension.get(key)?.values || []), r.value] });
+        }
+      }
+      const total = { value: sum(same.map((e) => e?.total_value?.value)) };
+      if (byDimension.size) {
+        // A dimension missing from one part had nothing in that part.
+        total.breakdowns = [{ results: [...byDimension.values()].map((r) => ({ dimension_values: r.dimension_values, value: r.values.reduce((a, b) => a + (num(b) ?? 0), 0) })) }];
+      }
+      return { ...(first.name && { name: first.name }), total_value: total };
+    }),
   };
 }
 
@@ -184,7 +234,7 @@ export function boostOverlaps(boost, { startDate, endDate }) {
 export const ORGANIC_KEYS = ["views", "interactions", "likes", "comments", "saves", "shares"];
 
 /**
- * A boosted post's own organic numbers inside a window, the week or 28 days. Meta
+ * A boosted post's own organic numbers inside a window, the week or month. Meta
  * only gives lifetime numbers per post, so this is lifetime at the week's end
  * minus lifetime the day before it started, both from daily snapshots. A post
  * published inside the week started from zero.
