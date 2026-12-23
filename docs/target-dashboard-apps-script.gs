@@ -12,7 +12,7 @@
  *      and approve the permissions.
  *   4. "Target Report" -> "Turn on automatic updates" (every 6 hours).
  *
- * It fills the tab with the last complete week and the 28 days ending with it.
+ * It fills the tab with the last complete week and the last full calendar month.
  * It writes four columns, found by their header, on rows it recognises by
  * Brand and Metric: "Unfollowers" and "Boosted post (which and when)", which it
  * adds in front of "Average Weekly" the first time, and the two "Average"
