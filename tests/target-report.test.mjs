@@ -353,17 +353,33 @@ test("added rows say why they are empty when Instagram isn't connected", () => {
   for (const r of report) assert.deepEqual([r.weekly.value, r.notes], [null, ["Instagram isn't connected"]]);
 });
 
-test("addMissingBranches adds CCWS without targets until the sheet has it", () => {
-  const ccis = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
+test("addMissingBranches gives CCWS the CCIS targets until the sheet has its own", () => {
+  const ccis = parseTargetDashboardCsv(
+    ",Brand,Metric,Weekly Target,Monthly Target\n,CCIS - Instagram,Impressions,5k,20k\n,,Engagement,1500,6000\n,CCIS - YouTube,Views,800,3000"
+  );
   const rows = addMissingBranches(ccis);
-  assert.deepEqual(rows.slice(1).map((r) => r.id), [
-    "ccws__instagram__followers_growth", "ccws__instagram__impressions", "ccws__instagram__engagement",
-    "ccws__youtube__subscribers", "ccws__youtube__views", "ccws__youtube__likes",
+  const ccws = rows.slice(ccis.length);
+  assert.deepEqual(ccws.map((r) => r.id), ["ccws__instagram__impressions", "ccws__instagram__engagement", "ccws__youtube__views"]);
+  assert.deepEqual(ccws.map((r) => [r.brandLabel, r.sectionTitle, r.weekly.display, r.monthly.display]), [
+    ["CCWS", "CCWS - Instagram", "5k", "20k"],
+    ["CCWS", "CCWS - Instagram", "1500", "6000"],
+    ["CCWS", "CCWS - YouTube", "800", "3000"],
   ]);
-  const [report] = buildTargetReport({ sheetRows: rows.slice(2, 3), brands: { ccws: { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } } });
-  assert.deepEqual([report.targets.weekly, report.weekly.value, report.weekly.progress.status], ["", null, "qualitative"]);
-  const inSheet = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCWS - Instagram,Impressions,5k");
-  assert.equal(addMissingBranches(inSheet).length, 1);
+  assert.deepEqual(ccis.map((r) => r.brandKey), ["ccis", "ccis", "ccis"], "CCIS rows are left as they are");
+  const [report] = buildTargetReport({ sheetRows: ccws.slice(0, 1), brands: { ccws: { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } } });
+  assert.deepEqual([report.brandKey, report.targets.weekly, report.weekly.value], ["ccws", "5k", null]);
+
+  // A platform CCIS has no rows for gets target-less rows.
+  const igOnly = addMissingBranches(ccis.slice(0, 1)).slice(1);
+  assert.deepEqual(igOnly.map((r) => [r.id, r.weekly.display]), [
+    ["ccws__instagram__impressions", "5k"],
+    ["ccws__youtube__subscribers", ""], ["ccws__youtube__views", ""], ["ccws__youtube__likes", ""],
+  ]);
+
+  // The sheet's own CCWS rows win, platform by platform.
+  const own = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCWS - Instagram,Impressions,9k");
+  const mixed = addMissingBranches([...ccis, ...own]).filter((r) => r.brandKey === "ccws");
+  assert.deepEqual(mixed.map((r) => [r.id, r.weekly.display]), [["ccws__instagram__impressions", "9k"], ["ccws__youtube__views", "800"]]);
 });
 
 test("the sheet is read through the export endpoint, which keeps cells like 5k", () => {

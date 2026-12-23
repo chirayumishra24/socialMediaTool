@@ -365,35 +365,34 @@ const CONTENT_ROWS = {
 };
 
 // Branches reported even while the Target Dashboard tab has no rows for them.
-const BRANCHES_WITHOUT_TARGETS = [{ brandKey: "ccws", brandLabel: "CCWS" }];
+// targetsFrom: the branch whose targets they follow until the sheet has their own.
+const BRANCHES_WITHOUT_TARGETS = [{ brandKey: "ccws", brandLabel: "CCWS", targetsFrom: "ccis" }];
 const DEFAULT_METRICS = {
   instagram: [["followers_growth", "Followers Growth"], ["impressions", "Impressions"], ["engagement", "Engagement"]],
   youtube: [["subscribers", "Subscribers"], ["views", "Views"], ["likes", "Likes"]],
 };
 
-/** Sheet rows plus target-less rows for the branches the sheet leaves out. */
+/**
+ * Sheet rows plus rows for the branches the sheet leaves out, per platform:
+ * a copy of the targetsFrom branch's rows, or target-less rows when it has none.
+ */
 export function addMissingBranches(sheetRows) {
   const noTarget = { min: null, max: null, display: "" };
-  const missing = BRANCHES_WITHOUT_TARGETS.filter((b) => !sheetRows.some((r) => r.brandKey === b.brandKey));
-  return [
-    ...sheetRows,
-    ...missing.flatMap((b) =>
-      Object.entries(DEFAULT_METRICS).flatMap(([platform, metrics]) =>
-        metrics.map(([metricKey, metricLabel]) => ({
-          ...b,
-          id: `${b.brandKey}__${platform}__${metricKey}`,
-          sectionTitle: `${b.brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`,
-          platform,
-          metricKey,
-          metricLabel,
-          weekly: noTarget,
-          monthly: noTarget,
-          quarter: noTarget,
-          yearEnd: noTarget,
-        }))
-      )
-    ),
-  ];
+  const added = BRANCHES_WITHOUT_TARGETS.flatMap(({ targetsFrom, ...b }) =>
+    Object.entries(DEFAULT_METRICS).flatMap(([platform, metrics]) => {
+      const has = (brandKey) => sheetRows.filter((r) => r.brandKey === brandKey && r.platform === platform);
+      if (has(b.brandKey).length) return [];
+      const sectionTitle = `${b.brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`;
+      const copied = has(targetsFrom);
+      const rows = copied.length
+        ? copied
+        : metrics.map(([metricKey, metricLabel]) => ({
+            platform, metricKey, metricLabel, weekly: noTarget, monthly: noTarget, quarter: noTarget, yearEnd: noTarget,
+          }));
+      return rows.map((r) => ({ ...r, ...b, id: `${b.brandKey}__${platform}__${r.metricKey}`, sectionTitle }));
+    })
+  );
+  return [...sheetRows, ...added];
 }
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;

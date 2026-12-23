@@ -409,7 +409,7 @@ async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   return task;
 }
 
-/** Every row the report covers: the Target Dashboard tab's, then CCWS. */
+/** Every row the report covers: the Target Dashboard tab's, then CCWS (with the CCIS targets). */
 async function loadReportRows(force) {
   return addMissingBranches((await loadTargetSheetCached(force)).rows);
 }
