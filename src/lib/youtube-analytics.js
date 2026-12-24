@@ -91,6 +91,32 @@ async function fetchJson(url) {
 }
 
 /**
+ * The channel's playlists that `keep` accepts, each with its video ids.
+ * @returns {Promise<{ title: string, videoIds: string[] }[]>}
+ */
+export async function fetchPodcastPlaylists(channelId, keep, apiKey = process.env.YOUTUBE_API_KEY) {
+  if (!apiKey) throw new Error("YOUTUBE_API_KEY is not configured.");
+  const pages = async (path, params) => {
+    const items = [];
+    let pageToken = "";
+    do {
+      const query = new URLSearchParams({ ...params, maxResults: "50", key: apiKey, ...(pageToken && { pageToken }) });
+      const res = await fetchJson(`${YT_API}/${path}?${query}`);
+      items.push(...(res.items || []));
+      pageToken = res.nextPageToken || "";
+    } while (pageToken && items.length < 500);
+    return items;
+  };
+  const playlists = (await pages("playlists", { part: "snippet,status", channelId })).filter(keep);
+  return Promise.all(
+    playlists.map(async (p) => ({
+      title: p.snippet?.title || "",
+      videoIds: (await pages("playlistItems", { part: "contentDetails", playlistId: p.id })).map((i) => i.contentDetails?.videoId).filter(Boolean),
+    }))
+  );
+}
+
+/**
  * Fetch measured YouTube channel analytics by `@handle`, `UC...` channel ID,
  * or channel name.
  */

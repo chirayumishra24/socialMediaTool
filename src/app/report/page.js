@@ -35,9 +35,10 @@ function ReportPage() {
         <TargetReport
           endpoint="/api/targets/report"
           canRefresh
+          canEditPodcasts={isReportAdmin(user)}
           renderActions={(report) => (
             <>
-              {report?.sheetUrl && (
+              {report?.sheetUrl && report.rows.length > 0 && (
                 <a href={report.sheetUrl} target="_blank" rel="noopener noreferrer" className={LINK}>
                   <ExternalLink className="size-4" /> Open sheet
                 </a>

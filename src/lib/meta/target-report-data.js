@@ -16,6 +16,7 @@ import { getYouTubeTokenData } from "../youtube/youtube-auth";
 import { fetchYouTubeChannelAnalytics } from "../youtube-analytics";
 import { toIsoDate } from "../week-filter";
 import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
+import { PODCASTS_KEY } from "../report-access";
 import {
   addAccountBranches,
   addDays,
@@ -432,9 +433,9 @@ function brandsOf(sheetRows) {
   return [...brands].map(([brandKey, label]) => ({ brandKey, label }));
 }
 
-/** Branches a report or a shared link can include. */
+/** Branches a report or a shared link can include, then the Podcasts section. */
 export async function listReportBrands() {
-  return brandsOf(await loadReportRows(false));
+  return [...brandsOf(await loadReportRows(false)), { brandKey: PODCASTS_KEY, label: "Podcasts" }];
 }
 
 /**

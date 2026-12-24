@@ -3,6 +3,8 @@ import { isShareExpired, isShareToken, isShareableWeek, toSharedReport } from "@
 import { getShare } from "@/lib/report-share-store";
 import { resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
+import { loadPodcastReport } from "@/lib/podcast-data";
+import { PODCASTS_KEY } from "@/lib/report-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -30,11 +32,11 @@ export async function GET(req, { params }) {
       return reply({ ok: false, error: "That week isn't available." }, 400);
     }
 
-    const report = await loadTargetReport(windows, {
-      maxAgeMs: MAX_AGE_MS,
-      include: (brandKey) => share.brandKeys.includes(brandKey),
-    });
-    return reply({ ok: true, ...toSharedReport(report, share) });
+    const [report, podcasts] = await Promise.all([
+      loadTargetReport(windows, { maxAgeMs: MAX_AGE_MS, include: (brandKey) => share.brandKeys.includes(brandKey) }),
+      share.brandKeys.includes(PODCASTS_KEY) ? loadPodcastReport(windows, { maxAgeMs: MAX_AGE_MS }) : null,
+    ]);
+    return reply({ ok: true, ...toSharedReport({ ...report, podcasts }, share) });
   } catch (error) {
     console.error("[Shared Report] Error:", error);
     return reply({ ok: false, error: "The report couldn't be loaded. Please try again later." }, 500);

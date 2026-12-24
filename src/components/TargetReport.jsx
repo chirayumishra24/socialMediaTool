@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
+import PodcastReport from "@/components/PodcastReport";
+import { PODCASTS_KEY } from "@/lib/report-access";
 import { formatTarget, layoutBlock, parseSavedFilters } from "@/lib/target-report-view";
 import { getPresetWeek, shiftWeekBounds } from "@/lib/week-filter";
 
@@ -572,9 +574,10 @@ function readFilters(endpoint) {
  * (signed in) and by shared links, which pass `maxWeeksBack` and no refresh.
  * @param {string} endpoint      GET url returning the report; `?week=` is added
  * @param {number} [maxWeeksBack] complete weeks a visitor may look back over
+ * @param {boolean} [canEditPodcasts] may set the school of a podcast episode
  * @param {(report: object|null) => React.ReactNode} [renderActions]
  */
-export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBack = null, renderActions }) {
+export default function TargetReport({ endpoint, canRefresh = false, canEditPodcasts = false, maxWeeksBack = null, renderActions }) {
   const [request, setRequest] = useState({ n: 0, week: null, refresh: false });
   const [result, setResult] = useState({ n: -1, report: null, error: "" });
   // Nothing that depends on these is drawn before a report has loaded.
@@ -619,13 +622,22 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
 
   const platforms = Object.keys(PLATFORM_LABELS).filter((p) => report?.rows.some((r) => r.platform === p));
   const groups = [
-    { legend: "Branch", options: (report?.brands || []).map((b) => ({ id: b.brandKey, label: b.label })) },
+    {
+      legend: "Branch",
+      options: [
+        ...(report?.brands || []).map((b) => ({ id: b.brandKey, label: b.label })),
+        ...(report?.podcasts ? [{ id: PODCASTS_KEY, label: "Podcasts" }] : []),
+      ],
+    },
     { legend: "Platform", options: platforms.map((p) => ({ id: p, label: PLATFORM_LABELS[p] })) },
   ].filter((g) => g.options.length > 1);
   // Only what has a tick box can be hidden, so a saved choice can't get stuck.
   const off = groups.flatMap((g) => g.options.map((o) => o.id)).filter((id) => hidden.includes(id));
   const rows = (report?.rows || []).filter((r) => !off.includes(r.brandKey) && !off.includes(r.platform));
   const filtersOn = off.length + (belowOnly ? 1 : 0);
+  // Someone given only the podcasts has no target tables at all.
+  const hasTables = Boolean(report?.rows.length);
+  const podcasts = off.includes(PODCASTS_KEY) ? null : report?.podcasts;
 
   return (
     <div className="space-y-6">
@@ -657,7 +669,7 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
         </div>
       </div>
 
-      {report && (
+      {hasTables && (
         <div>
           <button
             type="button"
@@ -691,18 +703,23 @@ export default function TargetReport({ endpoint, canRefresh = false, maxWeeksBac
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
             <p className="max-w-3xl text-sm text-slate-700">
               {!report.week.complete && "This week isn't over yet. "}
-              Boosted views and likes aren&apos;t counted; they are in the Boosted post column. Monthly is the last full calendar month.
+              {hasTables && "Boosted views and likes aren't counted; they are in the Boosted post column. "}
+              Monthly is the last full calendar month.
             </p>
-            <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
-              {STATUS_KEY.map((k) => (
-                <li key={k.status} className={`rounded-md px-2.5 py-1 ${STATUS_CELL[k.status]}`}>{k.label}</li>
-              ))}
-            </ul>
+            {hasTables && (
+              <ul className="flex flex-wrap gap-2 text-xs font-semibold" aria-label="Colour key">
+                {STATUS_KEY.map((k) => (
+                  <li key={k.status} className={`rounded-md px-2.5 py-1 ${STATUS_CELL[k.status]}`}>{k.label}</li>
+                ))}
+              </ul>
+            )}
           </div>
-          {rows.length ? (
-            <ReportTable report={{ ...report, rows }} belowOnly={belowOnly} />
-          ) : (
+          {rows.length > 0 && <ReportTable report={{ ...report, rows }} belowOnly={belowOnly} />}
+          {!rows.length && !podcasts && (
             <p className="text-sm text-slate-600">Tick at least one branch and one platform to see numbers.</p>
+          )}
+          {podcasts && (
+            <PodcastReport podcasts={podcasts} week={report.week} month={report.month} canEdit={canEditPodcasts} onSaved={() => load({})} />
           )}
           <p className="text-sm text-slate-600">Data loaded {new Date(report.fetchedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.</p>
         </div>

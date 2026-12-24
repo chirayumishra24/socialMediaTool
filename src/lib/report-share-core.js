@@ -2,6 +2,7 @@
  * Pure rules for shared report links: what a link may hold, when it stops
  * working, and what someone without a login gets to see.
  */
+import { PODCASTS_KEY } from "./report-access.js";
 import { getPresetWeek, shiftWeekBounds } from "./week-filter.js";
 
 export const SHARE_PLATFORMS = ["instagram", "youtube"];
@@ -45,6 +46,22 @@ export function isShareExpired(share, now = new Date()) {
 export function isShareableWeek(startDate, now = new Date()) {
   const last = getPresetWeek("last", now);
   return startDate <= last.startDate && startDate >= shiftWeekBounds(last.startDate, -(SHARE_WEEKS - 1)).startDate;
+}
+
+/** The Podcasts section, field by field. It only holds public YouTube numbers. */
+function sharedPodcasts({ error, schools, rows, total, items, unreadable }) {
+  if (error) return { error };
+  const cell = (c) => c && { episodes: c.episodes, views: c.views, likes: c.likes, comments: c.comments, clips: c.clips };
+  const item = ({ id, title, permalink, publishedAt, clip, school, views, likes, comments }) => ({
+    id, title, permalink, publishedAt, clip, school, views, likes, comments,
+  });
+  return {
+    schools: schools.map(({ key, label }) => ({ key, label })),
+    rows: rows.map((r) => ({ school: r.school, label: r.label, weekly: cell(r.weekly), monthly: cell(r.monthly) })),
+    total: { weekly: cell(total.weekly), monthly: cell(total.monthly) },
+    items: { weekly: items.weekly.map(item), monthly: items.monthly.map(item) },
+    unreadable: [...unreadable],
+  };
 }
 
 /**
@@ -100,6 +117,7 @@ export function toSharedReport(report, share) {
         // When a number is missing, the reason can describe our setup.
         notes: [r.weekly, r.monthly].flatMap((c) => (c.value == null ? [] : c.notes)),
       })),
+    podcasts: report.podcasts && share.brandKeys.includes(PODCASTS_KEY) ? sharedPodcasts(report.podcasts) : null,
     boosts: share.platforms.includes("instagram")
       ? report.boosts.filter(allowed).map((b) => ({
           brandKey: b.brandKey,

@@ -136,3 +136,19 @@ test("toSharedReport sends only the chosen branches and platforms, and no intern
   assert.doesNotMatch(JSON.stringify(shared), /SECRET|skillizee/i);
   assert.deepEqual(toSharedReport(report, { brandKeys: ["ccis"], platforms: ["youtube"] }).boosts, []);
 });
+
+test("a shared link shows the podcasts only when it was made for them, without internals", () => {
+  const item = { id: "v", title: "Episode 1", permalink: "https://youtube.com/watch?v=v", publishedAt: "2026-12-08T00:00:00Z", clip: false, school: "ccws", views: 5, likes: 1, comments: 0 };
+  const cell = { episodes: 1, views: 5, likes: 1, comments: 0, clips: 0 };
+  const podcasts = {
+    schools: [{ key: "ccws", label: "CCWS" }], rows: [{ school: "ccws", label: "CCWS", weekly: cell, monthly: null }],
+    total: { weekly: cell, monthly: null }, items: { weekly: [{ ...item, setBy: "SECRET" }], monthly: [] }, unreadable: [], setBy: "SECRET",
+  };
+  const report = { week: {}, month: {}, fetchedAt: "x", brands: [], rows: [], boosts: [], podcasts };
+  const shared = toSharedReport(report, { brandKeys: ["podcasts"], platforms: ["youtube"] });
+  assert.deepEqual(shared.podcasts.items.weekly, [item]);
+  assert.deepEqual(shared.podcasts.rows, podcasts.rows);
+  assert.doesNotMatch(JSON.stringify(shared), /SECRET/);
+  assert.equal(toSharedReport(report, { brandKeys: ["ccis"], platforms: ["youtube"] }).podcasts, null);
+  assert.deepEqual(toSharedReport({ ...report, podcasts: { error: "Down" } }, { brandKeys: ["podcasts"], platforms: ["youtube"] }).podcasts, { error: "Down" });
+});

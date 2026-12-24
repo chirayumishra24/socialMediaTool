@@ -11,8 +11,11 @@ import { PROTECTED_SUPER_ADMINS } from "./auth/roles.js";
 
 export const REPORT_ADMINS = PROTECTED_SUPER_ADMINS;
 
+/** The Podcasts section: given, shared and hidden like a branch, but not one. */
+export const PODCASTS_KEY = "podcasts";
+
 /**
- * The sheet's branches. The full list, with every account added in Admin, comes
+ * The sheet's branches and the Podcasts section. The full list, with every account added in Admin, comes
  * from listReportBrands() on the server; this is the fallback when it can't load.
  */
 export const REPORT_BRANCHES = [
@@ -20,6 +23,7 @@ export const REPORT_BRANCHES = [
   { brandKey: "ccis", label: "CCIS" },
   { brandKey: "ccws", label: "CCWS" },
   { brandKey: "lata-maam", label: "Lata Ma'am" },
+  { brandKey: PODCASTS_KEY, label: "Podcasts" },
 ];
 
 const emailOf = (user) => String(user?.email || user?.sub || "").toLowerCase().trim();

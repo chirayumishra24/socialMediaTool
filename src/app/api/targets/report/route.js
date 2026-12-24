@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { canSeeBranch } from "@/lib/report-access";
+import { PODCASTS_KEY, canSeeBranch } from "@/lib/report-access";
+import { loadPodcastReport } from "@/lib/podcast-data";
 import { requireReportUser } from "@/lib/report-auth";
 import { resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
@@ -23,11 +24,12 @@ export async function GET(req) {
   }
 
   try {
-    const report = await loadTargetReport(windows, {
-      force: searchParams.get("refresh") === "true",
-      include: (brandKey) => canSeeBranch(auth.user, brandKey),
-    });
-    return NextResponse.json({ ok: true, ...report });
+    const force = searchParams.get("refresh") === "true";
+    const [report, podcasts] = await Promise.all([
+      loadTargetReport(windows, { force, include: (brandKey) => canSeeBranch(auth.user, brandKey) }),
+      canSeeBranch(auth.user, PODCASTS_KEY) ? loadPodcastReport(windows, { force }) : null,
+    ]);
+    return NextResponse.json({ ok: true, ...report, podcasts });
   } catch (error) {
     console.error("[Target Report API] Error:", error);
     return NextResponse.json({ ok: false, error: error.message || "Failed to load the report" }, { status: 500 });
