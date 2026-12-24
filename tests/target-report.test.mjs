@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  addAccountBranches,
   addMissingBranches,
   adToBoost,
   averagePerPost,
@@ -380,6 +381,32 @@ test("addMissingBranches gives CCWS the CCIS targets until the sheet has its own
   const own = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCWS - Instagram,Impressions,9k");
   const mixed = addMissingBranches([...ccis, ...own]).filter((r) => r.brandKey === "ccws");
   assert.deepEqual(mixed.map((r) => [r.id, r.weekly.display]), [["ccws__instagram__impressions", "9k"], ["ccws__youtube__views", "800"]]);
+});
+
+test("addAccountBranches puts accounts added in Admin on the report, without targets", () => {
+  const sheet = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
+  const rows = addAccountBranches(sheet, [
+    { id: "new-school", name: "New School", youtube: true },
+    { id: "ig-only", name: "IG Only", youtube: false },
+  ]);
+  assert.equal(rows[0], sheet[0]);
+  assert.deepEqual(rows.slice(1).map((r) => [r.id, r.brandLabel, r.sectionTitle, r.weekly.display]), [
+    ["new-school__instagram__followers_growth", "New School", "New School - Instagram", ""],
+    ["new-school__instagram__impressions", "New School", "New School - Instagram", ""],
+    ["new-school__instagram__engagement", "New School", "New School - Instagram", ""],
+    ["new-school__youtube__subscribers", "New School", "New School - YouTube", ""],
+    ["new-school__youtube__views", "New School", "New School - YouTube", ""],
+    ["new-school__youtube__likes", "New School", "New School - YouTube", ""],
+    ["ig-only__instagram__followers_growth", "IG Only", "IG Only - Instagram", ""],
+    ["ig-only__instagram__impressions", "IG Only", "IG Only - Instagram", ""],
+    ["ig-only__instagram__engagement", "IG Only", "IG Only - Instagram", ""],
+  ]);
+  const report = buildTargetReport({
+    sheetRows: rows.filter((r) => r.brandKey === "ig-only"),
+    brands: { "ig-only": { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } },
+  });
+  assert.ok(report.length >= 3);
+  assert.deepEqual([report[0].brandKey, report[0].targets.weekly, report[0].weekly.value], ["ig-only", "", null]);
 });
 
 test("the sheet is read through the export endpoint, which keeps cells like 5k", () => {

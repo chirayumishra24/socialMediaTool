@@ -28,7 +28,7 @@ export async function GET(req) {
   }
 
   try {
-    const report = await loadTargetReport(windows, { force: searchParams.get("refresh") === "true" });
+    const report = await loadTargetReport(windows, { force: searchParams.get("refresh") === "true", withAccounts: false });
     return NextResponse.json({
       ok: true,
       week: report.week,

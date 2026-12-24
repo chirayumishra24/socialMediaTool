@@ -372,24 +372,46 @@ const DEFAULT_METRICS = {
   youtube: [["subscribers", "Subscribers"], ["views", "Views"], ["likes", "Likes"]],
 };
 
+const sectionTitleOf = (brandLabel, platform) => `${brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`;
+
+/** Rows without targets for one branch and platform. */
+function targetlessRows({ brandKey, brandLabel }, platform) {
+  return DEFAULT_METRICS[platform].map(([metricKey, metricLabel]) => ({
+    brandKey, brandLabel, id: `${brandKey}__${platform}__${metricKey}`, sectionTitle: sectionTitleOf(brandLabel, platform),
+    platform, metricKey, metricLabel, weekly: NO_TARGET, monthly: NO_TARGET, quarter: NO_TARGET, yearEnd: NO_TARGET,
+  }));
+}
+
+/**
+ * Rows without targets for accounts added in Admin that no sheet branch covers:
+ * Instagram always, YouTube when the account has a channel.
+ * @param {{ id: string, name: string, youtube: boolean }[]} accounts
+ */
+export function addAccountBranches(rows, accounts) {
+  return [
+    ...rows,
+    ...accounts.flatMap((a) =>
+      (a.youtube ? ["instagram", "youtube"] : ["instagram"]).flatMap((platform) =>
+        targetlessRows({ brandKey: a.id, brandLabel: a.name }, platform)
+      )
+    ),
+  ];
+}
+
 /**
  * Sheet rows plus rows for the branches the sheet leaves out, per platform:
  * a copy of the targetsFrom branch's rows, or target-less rows when it has none.
  */
 export function addMissingBranches(sheetRows) {
-  const noTarget = { min: null, max: null, display: "" };
   const added = BRANCHES_WITHOUT_TARGETS.flatMap(({ targetsFrom, ...b }) =>
-    Object.entries(DEFAULT_METRICS).flatMap(([platform, metrics]) => {
+    Object.keys(DEFAULT_METRICS).flatMap((platform) => {
       const has = (brandKey) => sheetRows.filter((r) => r.brandKey === brandKey && r.platform === platform);
       if (has(b.brandKey).length) return [];
-      const sectionTitle = `${b.brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`;
       const copied = has(targetsFrom);
-      const rows = copied.length
-        ? copied
-        : metrics.map(([metricKey, metricLabel]) => ({
-            platform, metricKey, metricLabel, weekly: noTarget, monthly: noTarget, quarter: noTarget, yearEnd: noTarget,
-          }));
-      return rows.map((r) => ({ ...r, ...b, id: `${b.brandKey}__${platform}__${r.metricKey}`, sectionTitle }));
+      if (!copied.length) return targetlessRows(b, platform);
+      return copied.map((r) => ({
+        ...r, ...b, id: `${b.brandKey}__${platform}__${r.metricKey}`, sectionTitle: sectionTitleOf(b.brandLabel, platform),
+      }));
     })
   );
   return [...sheetRows, ...added];

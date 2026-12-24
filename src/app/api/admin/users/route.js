@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getUsers, getUserByEmail, saveUser, deleteUser, isProtectedAdmin } from "@/lib/db";
 import { toPublicUser, isSuperAdmin } from "@/lib/auth/core";
 import { requireSession } from "@/lib/auth/session";
-import { cleanReportBranches } from "@/lib/report-access";
+import { REPORT_BRANCHES, cleanReportBranches } from "@/lib/report-access";
+import { listReportBrands } from "@/lib/meta/target-report-data";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +22,24 @@ async function requireAdmin(req) {
   return { session: auth.session };
 }
 
+/** Branches that can be ticked under "Report access": the sheet's and every account's. */
+async function reportBrands() {
+  try {
+    return (await listReportBrands()).map(({ brandKey, label }) => ({ brandKey, label }));
+  } catch (error) {
+    console.error("Admin Users: report branches failed, using the fixed list:", error);
+    return REPORT_BRANCHES;
+  }
+}
+
 export async function GET(req) {
   try {
     const auth = await requireAdmin(req);
     if (auth.response) return auth.response;
 
-    const users = (await getUsers()).map((u) => ({ ...toPublicUser(u), protected: isProtectedAdmin(u.email) }));
-    return NextResponse.json({ ok: true, users });
+    const [all, brands] = await Promise.all([getUsers(), reportBrands()]);
+    const users = all.map((u) => ({ ...toPublicUser(u), protected: isProtectedAdmin(u.email) }));
+    return NextResponse.json({ ok: true, users, reportBrands: brands });
   } catch (error) {
     console.error("Admin Users GET error:", error);
     return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
@@ -82,7 +94,9 @@ export async function POST(req) {
         ? allowedAccounts.map((a) => String(a).trim()).filter(Boolean)
         : [];
     }
-    if (reportBranches !== undefined) update.reportBranches = cleanReportBranches(reportBranches);
+    if (reportBranches !== undefined) {
+      update.reportBranches = cleanReportBranches(reportBranches, (await reportBrands()).map((b) => b.brandKey));
+    }
     if (kraTargets !== undefined) {
       update.kraTargets = kraTargets && typeof kraTargets === "object" ? kraTargets : null;
     }

@@ -17,6 +17,7 @@ import { fetchYouTubeChannelAnalytics } from "../youtube-analytics";
 import { toIsoDate } from "../week-filter";
 import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
 import {
+  addAccountBranches,
   addDays,
   addMissingBranches,
   adToBoost,
@@ -409,9 +410,20 @@ async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   return task;
 }
 
-/** Every row the report covers: the Target Dashboard tab's, then CCWS (with the CCIS targets). */
-async function loadReportRows(force) {
-  return addMissingBranches((await loadTargetSheetCached(force)).rows);
+/**
+ * Every row the report covers: the Target Dashboard tab's, then CCWS (with the
+ * CCIS targets), then each account added in Admin that no branch covers yet.
+ */
+async function loadReportRows(force, { withAccounts = true } = {}) {
+  await ensureAccountsLoaded();
+  const [sheet, accounts] = await Promise.all([loadTargetSheetCached(force), listPublicAccounts()]);
+  const rows = addMissingBranches(sheet.rows);
+  if (!withAccounts) return rows;
+  const covered = new Set(brandsOf(rows).map((b) => matchAccountForBrandKey(b.brandKey, accounts)?.id));
+  const added = accounts
+    .filter((a) => !covered.has(a.id))
+    .map((a) => ({ id: a.id, name: a.name || a.id, youtube: Boolean(String(a.youtubeChannel || "").trim()) }));
+  return addAccountBranches(rows, added);
 }
 
 function brandsOf(sheetRows) {
@@ -432,13 +444,14 @@ export async function listReportBrands() {
  * @param {(brandKey: string, account: object|null) => boolean} [options.include]
  * @param {boolean} [options.force]   skip the cache
  * @param {number} [options.maxAgeMs] oldest cached data to accept
+ * @param {boolean} [options.withAccounts] add accounts no sheet branch covers (the sheet sync doesn't need them)
  */
 export async function loadTargetReport(
   windows,
-  { include = () => true, force = false, maxAgeMs = CACHE_TTL_MS, now = new Date() } = {}
+  { include = () => true, force = false, maxAgeMs = CACHE_TTL_MS, now = new Date(), withAccounts = true } = {}
 ) {
   await ensureAccountsLoaded();
-  const [sheetRows, accounts] = await Promise.all([loadReportRows(force), listPublicAccounts()]);
+  const [sheetRows, accounts] = await Promise.all([loadReportRows(force, { withAccounts }), listPublicAccounts()]);
   const shown = brandsOf(sheetRows)
     .map((b) => ({ ...b, account: matchAccountForBrandKey(b.brandKey, accounts) }))
     .filter((b) => include(b.brandKey, b.account));

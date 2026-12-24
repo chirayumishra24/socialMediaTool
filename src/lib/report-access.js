@@ -2,20 +2,19 @@
  * Who may see which branch in the target report and its shared links.
  * Client- and server-safe. `user` is a user record ({ email }) or session claims ({ sub }).
  *
- * Report admins see every branch and make shared links. Everyone else sees only
- * the branches ticked under "Report access" for them in Admin -> Users, none by
- * default. This is separate from the tool's own roles and allowed accounts.
+ * Report admins (the tool's permanent Super Admins) see every branch and make
+ * shared links. Everyone else sees only the branches ticked under "Report
+ * access" for them in Admin -> Users, none by default. This is separate from the
+ * tool's other roles and allowed accounts.
  */
+import { PROTECTED_SUPER_ADMINS } from "./auth/roles.js";
 
-export const REPORT_ADMINS = [
-  "pa1@skillizee.io",
-  "pa2@skillizee.io",
-  "tech@skillizee.io",
-  "aarna@cambridgecourtgroup.com",
-  "shaliniccws@gmail.com",
-];
+export const REPORT_ADMINS = PROTECTED_SUPER_ADMINS;
 
-/** The branches that can be given to someone, as the report names them. */
+/**
+ * The sheet's branches. The full list, with every account added in Admin, comes
+ * from listReportBrands() on the server; this is the fallback when it can't load.
+ */
 export const REPORT_BRANCHES = [
   { brandKey: "skillizee", label: "SkilliZee" },
   { brandKey: "ccis", label: "CCIS" },
@@ -30,13 +29,14 @@ export function isReportAdmin(user) {
 }
 
 /** A clean list of known branch keys, for saving on a user. */
-export function cleanReportBranches(input) {
-  const known = REPORT_BRANCHES.map((b) => b.brandKey);
+export function cleanReportBranches(input, known = REPORT_BRANCHES.map((b) => b.brandKey)) {
   return Array.isArray(input) ? known.filter((key) => input.includes(key)) : [];
 }
 
+/** The branch keys saved on a user. */
 export function reportBranchesOf(user) {
-  return cleanReportBranches(user?.reportBranches);
+  const saved = user?.reportBranches;
+  return Array.isArray(saved) ? saved.filter((key) => typeof key === "string" && key) : [];
 }
 
 /** Whether this user may see a branch in the target report and its links. */

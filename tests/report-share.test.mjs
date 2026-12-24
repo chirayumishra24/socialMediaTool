@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isShareExpired, isShareToken, isShareableWeek, toSharedReport, validateShareInput } from "../src/lib/report-share-core.js";
 import { isPublicApiRequest } from "../src/lib/auth/core.js";
-import { canOpenReport, canSeeBranch, cleanReportBranches, isReportAdmin } from "../src/lib/report-access.js";
+import { canOpenReport, canSeeBranch, cleanReportBranches, isReportAdmin, reportBranchesOf } from "../src/lib/report-access.js";
+import { PROTECTED_SUPER_ADMINS, isSuperAdmin } from "../src/lib/auth/roles.js";
 
 const NOW = new Date("2026-12-15T06:00:00Z");
 const KNOWN = ["ccis", "skillizee", "lata-maam"];
@@ -74,6 +75,19 @@ test("cleanReportBranches keeps known branches only, in a fixed order", () => {
   assert.deepEqual(cleanReportBranches(["ccws", "nope", "ccis", "ccws"]), ["ccis", "ccws"]);
   assert.deepEqual(cleanReportBranches("ccis"), []);
   assert.deepEqual(cleanReportBranches(undefined), []);
+  // Accounts added in Admin are known too when the server passes the full list.
+  assert.deepEqual(cleanReportBranches(["new-school", "nope"], ["ccis", "new-school"]), ["new-school"]);
+  const user = { email: "x@example.test", reportBranches: ["new-school", 7, ""] };
+  assert.deepEqual([reportBranchesOf(user), canSeeBranch(user, "new-school")], [["new-school"], true]);
+});
+
+test("the five permanent Super Admins run the whole tool and see every report branch", () => {
+  assert.deepEqual(PROTECTED_SUPER_ADMINS, [
+    "pa1@skillizee.io", "pa2@skillizee.io", "tech@skillizee.io", "aarna@cambridgecourtgroup.com", "shaliniccws@gmail.com",
+  ]);
+  for (const email of PROTECTED_SUPER_ADMINS) assert.equal(isReportAdmin({ email }), true, email);
+  // db.js marks their records isAdmin + superadmin; that is what isSuperAdmin reads.
+  assert.equal(isSuperAdmin({ sub: "tech@skillizee.io", isAdmin: true, roles: ["superadmin", "admin"] }), true);
 });
 
 test("toSharedReport sends only the chosen branches and platforms, and no internals", () => {

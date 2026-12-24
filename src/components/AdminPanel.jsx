@@ -53,6 +53,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
   });
   const [allowedAccounts, setAllowedAccounts] = useState([]);
   const [reportBranches, setReportBranches] = useState([]);
+  const [reportBrands, setReportBrands] = useState(REPORT_BRANCHES);
   const [isAdminRole, setIsAdminRole] = useState(false);
 
   // Dynamic accounts management states
@@ -122,6 +123,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
       }
       const data = await res.json();
       setUsers(data.users || []);
+      if (Array.isArray(data.reportBrands) && data.reportBrands.length) setReportBrands(data.reportBrands);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -599,7 +601,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
               ) : (
                 <>
                   <div className="flex flex-wrap gap-2">
-                    {REPORT_BRANCHES.map((b) => (
+                    {reportBrands.map((b) => (
                       <label
                         key={b.brandKey}
                         className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50"
@@ -723,7 +725,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
                           Report:{" "}
                           {isReportAdmin(u)
                             ? "every branch (report admin)"
-                            : reportBranchesOf(u).map((k) => REPORT_BRANCHES.find((b) => b.brandKey === k).label).join(", ") || "none"}
+                            : reportBranchesOf(u).map((k) => reportBrands.find((b) => b.brandKey === k)?.label || k).join(", ") || "none"}
                         </div>
                       </td>
                       <td className="px-5 py-4 text-right">

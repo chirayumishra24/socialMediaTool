@@ -11,11 +11,12 @@ import {
   nextFailureRecord,
   throttleKey,
 } from "@/lib/auth/core";
+import { PROTECTED_SUPER_ADMINS } from "@/lib/auth/roles";
 
 const LOCAL_DB_PATH = "e:/skilizee/users-db.json";
 
 // System super administrators that cannot be deleted or demoted from the admin panel.
-const PROTECTED_ADMINS = ["pa1@skillizee.io", "pa2@skillizee.io", "aarna@cambridgecourtgroup.com"];
+const PROTECTED_ADMINS = PROTECTED_SUPER_ADMINS;
 
 /** Protected administrators can't be deleted or demoted, so the tool can never lose all its admins. */
 export function isProtectedAdmin(email) {

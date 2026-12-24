@@ -9,6 +9,15 @@
  * - `analytics_youtube`: Read-only YouTube analytics
  */
 
+/** Permanent Super Admins of the whole tool: they can't be deleted or demoted, and see every report branch. */
+export const PROTECTED_SUPER_ADMINS = [
+  "pa1@skillizee.io",
+  "pa2@skillizee.io",
+  "tech@skillizee.io",
+  "aarna@cambridgecourtgroup.com",
+  "shaliniccws@gmail.com",
+];
+
 export const TOOL_ROLES = [
   "superadmin",
   "sme",
@@ -22,7 +31,7 @@ function rolesOf(claims) {
   return Array.isArray(claims?.roles) ? claims.roles : [];
 }
 
-/** True for Super Admins (`pa2@skillizee.io`, `aarna@cambridgecourtgroup.com`, or `isAdmin`). */
+/** True for Super Admins (PROTECTED_SUPER_ADMINS, whose records always carry it, or `isAdmin`). */
 export function isSuperAdmin(claims) {
   if (!claims) return false;
   const roles = rolesOf(claims);
