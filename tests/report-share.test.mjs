@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isShareExpired, isShareToken, isShareableWeek, toSharedReport, validateShareInput } from "../src/lib/report-share-core.js";
 import { isPublicApiRequest } from "../src/lib/auth/core.js";
-import { canSeeBranch } from "../src/lib/report-access.js";
+import { canOpenReport, canSeeBranch, cleanReportBranches, isReportAdmin } from "../src/lib/report-access.js";
 
 const NOW = new Date("2026-12-15T06:00:00Z");
 const KNOWN = ["ccis", "skillizee", "lata-maam"];
@@ -53,13 +53,27 @@ test("only a GET for one shared link skips the session check", () => {
   assert.equal(open("/api/targets/report"), false);
 });
 
-test("canSeeBranch shows Super Admins every branch, CCWS included", () => {
-  const admin = (sub) => ({ sub, isAdmin: true, roles: ["superadmin"] });
-  assert.deepEqual(["ccws", "ccis"].map((b) => canSeeBranch(admin("aarna@cambridgecourtgroup.com"), b)), [true, true]);
-  assert.equal(canSeeBranch(admin("other@example.test"), "ccws"), true);
-  // Everyone else follows the branches set for them in Admin.
-  const lead = { sub: "lead@example.test", roles: ["auditor"], allowedAccounts: ["ccws"] };
+test("report admins see every branch; everyone else only the branches ticked for them", () => {
+  for (const email of ["pa1@skillizee.io", "pa2@skillizee.io", "tech@skillizee.io", "aarna@cambridgecourtgroup.com", "shaliniccws@gmail.com"]) {
+    assert.equal(isReportAdmin({ email }), true, email);
+    assert.equal(isReportAdmin({ sub: email.toUpperCase() }), true, "session claims, any case");
+    assert.deepEqual(["skillizee", "ccis", "ccws", "lata-maam"].map((b) => canSeeBranch({ email }, b)), [true, true, true, true]);
+  }
+  // A tool Super Admin outside the list follows the report picker like everyone else.
+  const toolAdmin = { email: "other@example.test", isAdmin: true, roles: ["superadmin"], allowedAccounts: [] };
+  assert.deepEqual([isReportAdmin(toolAdmin), canOpenReport(toolAdmin), canSeeBranch(toolAdmin, "ccis")], [false, false, false]);
+  // Allowed brand accounts don't give report access; the report picker does.
+  const lead = { email: "lead@example.test", roles: ["auditor"], allowedAccounts: ["ccis"], reportBranches: ["ccws"] };
   assert.deepEqual(["ccws", "ccis"].map((b) => canSeeBranch(lead, b)), [true, false]);
+  assert.equal(canOpenReport(lead), true);
+  assert.equal(canOpenReport({ email: "new@example.test", reportBranches: [] }), false);
+  assert.equal(canSeeBranch(null, "ccis"), false);
+});
+
+test("cleanReportBranches keeps known branches only, in a fixed order", () => {
+  assert.deepEqual(cleanReportBranches(["ccws", "nope", "ccis", "ccws"]), ["ccis", "ccws"]);
+  assert.deepEqual(cleanReportBranches("ccis"), []);
+  assert.deepEqual(cleanReportBranches(undefined), []);
 });
 
 test("toSharedReport sends only the chosen branches and platforms, and no internals", () => {

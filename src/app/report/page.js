@@ -1,16 +1,17 @@
 "use client";
 
 import { ExternalLink, Loader2, Share2 } from "lucide-react";
-import AccessDenied from "@/components/AccessDenied";
 import Login from "@/components/Login";
 import TargetReport from "@/components/TargetReport";
 import { AuthProvider, useAuth } from "@/lib/AuthContext";
+import NoReport from "@/components/NoReport";
+import { canOpenReport, isReportAdmin } from "@/lib/report-access";
 
 const LINK =
   "inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50";
 
 function ReportPage() {
-  const { user, loading, canTargets, isSuperAdmin } = useAuth();
+  const { user, loading, logout } = useAuth();
   if (loading) {
     return (
       <div className="grid flex-1 place-items-center text-slate-500">
@@ -19,7 +20,7 @@ function ReportPage() {
     );
   }
   if (!user) return <Login />;
-  if (!canTargets) return <AccessDenied />;
+  if (!canOpenReport(user)) return <NoReport email={user.email} logout={logout} />;
 
   // The root layout doesn't scroll, so this page does.
   return (
@@ -41,7 +42,7 @@ function ReportPage() {
                   <ExternalLink className="size-4" /> Open sheet
                 </a>
               )}
-              {isSuperAdmin && (
+              {isReportAdmin(user) && (
                 <a href="/admin/reports" className={LINK}>
                   <Share2 className="size-4" /> Share
                 </a>

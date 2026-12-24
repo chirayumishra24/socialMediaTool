@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/lib/AuthContext";
 import { openSiblingApp } from "@/lib/sso-client";
+import { canOpenReport } from "@/lib/report-access";
 import { AlertTriangle, LogOut, ArrowRight, ShieldAlert, Sparkles, MessageSquare, Radio } from "lucide-react";
 
 const LinkedInIcon = (props) => (
@@ -59,6 +60,12 @@ export default function AccessDenied() {
             Your email <strong className="text-slate-700 font-bold">{user?.email}</strong> does not have access permissions for the <strong className="text-[#0F2942] font-black">Social Media Tool</strong>.
           </p>
         </div>
+
+        {canOpenReport(user) && (
+          <a href="/report" className="mb-8 flex min-h-11 items-center justify-between rounded-2xl bg-[#0F2942] px-5 py-4 text-sm font-bold text-white hover:bg-[#163a5d]">
+            Open your weekly target report <ArrowRight className="w-4 h-4" />
+          </a>
+        )}
 
         {/* List of tools they can access */}
         <div className="space-y-4 mb-8">

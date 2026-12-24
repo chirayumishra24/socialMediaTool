@@ -5,6 +5,8 @@ import { Plus, Trash2, Edit2, ShieldAlert, Check, RefreshCw, X, UserPlus, Users,
 import { useToast } from "@/components/ui/Toast";
 import ConnectionReport from "./ConnectionReport";
 import ReportShares from "./ReportShares";
+import { REPORT_BRANCHES, isReportAdmin, reportBranchesOf } from "@/lib/report-access";
+import { useAuth } from "@/lib/AuthContext";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { useAccount } from "@/lib/AccountContext";
 
@@ -19,6 +21,7 @@ const COLOR_PRESET_OPTIONS = [
 
 export default function AdminPanel({ defaultSection = "users" }) {
   const toast = useToast();
+  const { user: me } = useAuth();
   const { accounts: contextAccounts, refreshAccounts } = useAccount();
   const [activeSection, setActiveSection] = useState(defaultSection);
   const [users, setUsers] = useState([]);
@@ -49,6 +52,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
     superadmin: false,
   });
   const [allowedAccounts, setAllowedAccounts] = useState([]);
+  const [reportBranches, setReportBranches] = useState([]);
   const [isAdminRole, setIsAdminRole] = useState(false);
 
   // Dynamic accounts management states
@@ -147,6 +151,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
       superadmin: false,
     });
     setAllowedAccounts([]);
+    setReportBranches([]);
     setIsAdminRole(false);
     setError("");
   };
@@ -168,6 +173,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
       superadmin: superFlag,
     });
     setAllowedAccounts(Array.isArray(editingUser.allowedAccounts) ? editingUser.allowedAccounts : []);
+    setReportBranches(reportBranchesOf(editingUser));
     setIsAdminRole(superFlag);
     setError("");
   };
@@ -316,6 +322,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
           name,
           roles: rolesArray,
           allowedAccounts,
+          reportBranches,
           isAdmin: isAdminRole
         })
       });
@@ -393,7 +400,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
         {[
           { id: "users", label: "Users & Analytics Roles", icon: Users },
           { id: "accounts", label: "Dynamic Accounts & Meta Setup", icon: Building2 },
-          { id: "reports", label: "Share Reports", icon: Share2 },
+          ...(isReportAdmin(me) ? [{ id: "reports", label: "Share Reports", icon: Share2 }] : []),
           { id: "kra", label: "KRA & KPI Readiness", icon: Target },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -584,6 +591,40 @@ export default function AdminPanel({ defaultSection = "users" }) {
               </p>
             </div>
 
+            {/* Weekly target report: which branches this person sees */}
+            <fieldset className="space-y-2 pt-2">
+              <legend className="text-xs font-bold text-slate-500 uppercase tracking-wider">Report access</legend>
+              {isReportAdmin({ email }) ? (
+                <p className="text-xs text-slate-700 font-medium">Report admin: sees every branch on /report and can make shared links.</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {REPORT_BRANCHES.map((b) => (
+                      <label
+                        key={b.brandKey}
+                        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={reportBranches.includes(b.brandKey)}
+                          onChange={() =>
+                            setReportBranches((prev) =>
+                              prev.includes(b.brandKey) ? prev.filter((k) => k !== b.brandKey) : [...prev, b.brandKey]
+                            )
+                          }
+                          className="size-4 accent-[#0F2942]"
+                        />
+                        {b.label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    The branches this person sees on /report. With none ticked, they can&apos;t open the report.
+                  </p>
+                </>
+              )}
+            </fieldset>
+
             {/* Action Buttons */}
             <div className="flex items-center gap-3 pt-4 border-t border-slate-100">
               <button
@@ -678,6 +719,12 @@ export default function AdminPanel({ defaultSection = "users" }) {
                             Accounts: {u.allowedAccounts.join(", ")}
                           </div>
                         )}
+                        <div className="text-[10px] font-semibold text-slate-500 mt-1">
+                          Report:{" "}
+                          {isReportAdmin(u)
+                            ? "every branch (report admin)"
+                            : reportBranchesOf(u).map((k) => REPORT_BRANCHES.find((b) => b.brandKey === k).label).join(", ") || "none"}
+                        </div>
                       </td>
                       <td className="px-5 py-4 text-right">
                         <div className="inline-flex items-center gap-2">
@@ -1011,7 +1058,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
       </div>
       )}
 
-      {activeSection === "reports" && <ReportShares />}
+      {activeSection === "reports" && isReportAdmin(me) && <ReportShares />}
 
       {activeSection === "kra" && (
       <div className="bg-white border border-slate-100 rounded-3xl shadow-xl shadow-slate-100 p-8 space-y-6">

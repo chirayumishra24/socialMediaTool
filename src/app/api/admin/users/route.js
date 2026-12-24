@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getUsers, getUserByEmail, saveUser, deleteUser, isProtectedAdmin } from "@/lib/db";
 import { toPublicUser, isSuperAdmin } from "@/lib/auth/core";
 import { requireSession } from "@/lib/auth/session";
+import { cleanReportBranches } from "@/lib/report-access";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ export async function POST(req) {
     if (auth.response) return auth.response;
 
     const body = await req.json().catch(() => ({}));
-    const { email, password, name, roles, isAdmin: makeAdmin, allowedAccounts, kraTargets } = body;
+    const { email, password, name, roles, isAdmin: makeAdmin, allowedAccounts, reportBranches, kraTargets } = body;
 
     if (!email || typeof email !== "string" || !roles) {
       return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
@@ -81,6 +82,7 @@ export async function POST(req) {
         ? allowedAccounts.map((a) => String(a).trim()).filter(Boolean)
         : [];
     }
+    if (reportBranches !== undefined) update.reportBranches = cleanReportBranches(reportBranches);
     if (kraTargets !== undefined) {
       update.kraTargets = kraTargets && typeof kraTargets === "object" ? kraTargets : null;
     }

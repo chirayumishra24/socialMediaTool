@@ -230,6 +230,9 @@ export function decideApiAccess({ pathname, session }) {
   if (!session) return { allow: false, status: 401, error: "Not signed in" };
   // Any signed-in user: who-am-I, account list, and SSO hand-off to sibling tools.
   if (pathname.startsWith("/api/auth/") || pathname === "/api/accounts") return { allow: true };
+  // The target report and its shared links: the routes check report access
+  // (src/lib/report-auth.js), which is separate from the tool's roles.
+  if (pathname === "/api/targets/report" || pathname === "/api/admin/report-shares") return { allow: true };
   if (pathname.startsWith("/api/admin/")) {
     return isSuperAdmin(session)
       ? { allow: true }

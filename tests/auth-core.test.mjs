@@ -160,6 +160,18 @@ test("decideApiAccess: roles gate tool and admin routes", () => {
   assert.equal(decideApiAccess({ pathname: "/api/auth/sso", session: linkedinOnly }).allow, true);
 });
 
+test("decideApiAccess: the report routes check report access themselves", () => {
+  const reportOnly = { sub: "r@example.test", roles: [], isAdmin: false };
+  for (const p of ["/api/targets/report", "/api/admin/report-shares"]) {
+    assert.equal(decideApiAccess({ pathname: p, session: reportOnly }).allow, true, p);
+    assert.equal(decideApiAccess({ pathname: p, session: null }).status, 401, p);
+  }
+  // Nothing else opens up for them.
+  for (const p of ["/api/targets", "/api/admin/users", "/api/admin/accounts", "/api/meta/publish"]) {
+    assert.equal(decideApiAccess({ pathname: p, session: reportOnly }).status, 403, p);
+  }
+});
+
 test("analytics-only roles gate Instagram/YouTube analytics vs full studio and account scope", () => {
   const igOnly = { sub: "ig@s.io", roles: ["analytics_instagram"], allowedAccounts: ["skillizee"], isAdmin: false };
   const ytOnly = { sub: "yt@s.io", roles: ["analytics_youtube"], isAdmin: false };

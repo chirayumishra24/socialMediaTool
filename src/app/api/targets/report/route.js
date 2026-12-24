@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth/session";
 import { canSeeBranch } from "@/lib/report-access";
+import { requireReportUser } from "@/lib/report-auth";
 import { resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
 
@@ -13,7 +13,7 @@ export const maxDuration = 120;
  * of the wanted week; the default is the last complete one.
  */
 export async function GET(req) {
-  const auth = requireSession(req, { scope: "targets" });
+  const auth = await requireReportUser(req);
   if (auth.response) return auth.response;
 
   const { searchParams } = new URL(req.url);
@@ -25,7 +25,7 @@ export async function GET(req) {
   try {
     const report = await loadTargetReport(windows, {
       force: searchParams.get("refresh") === "true",
-      include: (brandKey, account) => canSeeBranch(auth.session, brandKey, account?.id),
+      include: (brandKey) => canSeeBranch(auth.user, brandKey),
     });
     return NextResponse.json({ ok: true, ...report });
   } catch (error) {

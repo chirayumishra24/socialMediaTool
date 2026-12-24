@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { canSeeBranch } from "@/lib/report-access";
+import { getUserByEmail } from "@/lib/db";
 import { listPublicAccounts } from "@/lib/meta/account-store";
 import {
   loadTargetSheetCached,
@@ -180,13 +181,14 @@ export async function GET(req) {
     const { rows: sheetRows, fetchedAt: sheetFetchedAt } = await loadTargetSheetCached(forceRefresh);
 
     const allAccounts = await listPublicAccounts();
+    const me = await getUserByEmail(auth.session.sub);
     const distinctBrands = Array.from(new Set(sheetRows.map((r) => r.brandKey)));
     const brandMap = {};
 
     await Promise.all(
       distinctBrands.map(async (brandKey) => {
         const matchedAccount = matchAccountForBrandKey(brandKey, allAccounts);
-        if (!canSeeBranch(auth.session, brandKey, matchedAccount?.id)) return;
+        if (!canSeeBranch(me, brandKey)) return;
         const snapshot = await getAccountMetricsSnapshot(matchedAccount, forceRefresh);
         brandMap[brandKey] = {
           account: matchedAccount
