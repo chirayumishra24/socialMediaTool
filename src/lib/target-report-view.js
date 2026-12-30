@@ -16,6 +16,8 @@ const CONTENT_NAMES = {
 };
 
 const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`;
+/** What may be typed as a target: 800, 5,000, 5k or 8000-10000. Also an input's `pattern`. */
+export const TARGET_PATTERN = String.raw`\s*${AMOUNT}\s*[kKmM]?(?:\s*(?:-|–)\s*${AMOUNT}\s*[kKmM]?)?\s*`;
 const MULTIPLIER = { k: 1e3, m: 1e6 };
 const grouped = (text, times = 1) =>
   (Math.round(Number(text.replaceAll(",", "")) * times * 100) / 100).toLocaleString("en-IN");
@@ -26,6 +28,10 @@ export function formatTarget(text) {
     .replace(new RegExp(`(${AMOUNT})\\s*([km])\\b`, "gi"), (_, n, unit) => grouped(n, MULTIPLIER[unit.toLowerCase()]))
     .replace(new RegExp(`^(${AMOUNT})(?:\\s*[–-]\\s*(${AMOUNT}))?`), (_, from, to) => grouped(from) + (to ? `–${grouped(to)}` : ""));
 }
+
+/** The metric's name on our pages; the sheet spells some differently. */
+export const metricLabel = (row) =>
+  row.metricLabel.replace(/^followers\s+growth$/i, "Followers Growth").replace(/^impressions?$/i, "Views");
 
 /** Targets met out of those that could be checked; null when none could. */
 export function metTargets(rows, period) {

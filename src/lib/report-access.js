@@ -11,6 +11,9 @@ import { PROTECTED_SUPER_ADMINS } from "./auth/roles.js";
 
 export const REPORT_ADMINS = PROTECTED_SUPER_ADMINS;
 
+/** The only people who may set targets for a week or month. pa1 is a report admin but isn't one of them. */
+export const TARGET_EDITORS = ["pa2@skillizee.io", "tech@skillizee.io", "aarna@cambridgecourtgroup.com", "shaliniccws@gmail.com"];
+
 /** The Podcasts section: given, shared and hidden like a branch, but not one. */
 export const PODCASTS_KEY = "podcasts";
 
@@ -30,6 +33,10 @@ const emailOf = (user) => String(user?.email || user?.sub || "").toLowerCase().t
 
 export function isReportAdmin(user) {
   return REPORT_ADMINS.includes(emailOf(user));
+}
+
+export function canSetTargets(user) {
+  return TARGET_EDITORS.includes(emailOf(user));
 }
 
 /** A clean list of known branch keys, for saving on a user. */

@@ -315,13 +315,17 @@ export const POST_COLUMNS = {
 /**
  * Engagement of these posts together, boosted ones left out. A sum is null when
  * Meta gave no number for one of the posts: part of the posts isn't the total.
+ * `average` is the total divided by the posts in it; null without posts.
  */
 export function sumPostEngagement(items) {
   const counted = items.filter((i) => !i.boosted);
   const sum = (key) => (counted.every((i) => num(i[key]) != null) ? counted.reduce((a, i) => a + i[key], 0) : null);
+  const interactions = sum("interactions");
   return {
     boosted: items.length - counted.length,
-    interactions: sum("interactions"),
+    posts: counted.length,
+    interactions,
+    average: counted.length && interactions != null ? Math.round(interactions / counted.length) : null,
     likes: sum("likes"),
     comments: sum("comments"),
     saves: sum("saves"),
@@ -394,6 +398,7 @@ export function followerChange({ window, history, flow, series, currentFollowers
 
 // Rows the report adds to each block; the sheet doesn't have them.
 const ENGAGEMENT_PARTS = [
+  ["average", "Avg. engagement per post"],
   ["likes", "Likes"],
   ["comments", "Comments"],
   ["saves", "Saves"],
@@ -485,6 +490,24 @@ export function addMissingBranches(sheetRows) {
   return [...sheetRows, ...added];
 }
 
+/** Rows with the targets set for these dates in place of the usual ones. `set` is { weekly, monthly }, each target text by row id. */
+function applySetTargets(rows, set) {
+  return rows.map((row) => {
+    const periods = ["weekly", "monthly"].filter((p) => set[p]?.[row.id]);
+    return periods.length ? { ...row, ...Object.fromEntries(periods.map((p) => [p, parseTargetValue(set[p][row.id])])) } : row;
+  });
+}
+
+/**
+ * Every row of the report with its targets: the sheet's, then CCWS, then the
+ * accounts. Set targets go in first on the sheet's rows, so branches that
+ * follow CCIS follow those too, then on every row, so a branch's own one wins.
+ */
+export function reportRows(sheetRows, accounts = [], set = {}) {
+  const own = applySetTargets(addPostingTargets(sheetRows), set);
+  return applySetTargets(addAccountBranches(addMissingBranches(own), accounts), set);
+}
+
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
 
 /** "46 (+1.66%)", the format the team already uses in the sheet. */
@@ -504,7 +527,7 @@ function igMissing(ig) {
 const monthlyCell = ({ value, notes }) => ({ value, display: value, notes: notes.map((n) => `Monthly: ${n}`) });
 
 /**
- * Engagement (or one of its parts) on the posts published in the window, as
+ * Engagement (its average or one of its parts) on the posts published in the window, as
  * sumPostEngagement added it up. What boosts brought is Meta's account number.
  */
 function engagementCells(key, ig) {
@@ -512,13 +535,14 @@ function engagementCells(key, ig) {
   if (missing) return missing;
   const { week, month, reason, monthNote } = ig.engagement || {};
   const value = (w) => num(w?.[key]);
+  const why = (w) => (w.posts === 0 ? "No posts to average" : "Meta didn't return this for every post");
   const leftOut = week?.boosted ? [`${week.boosted} boosted post${week.boosted === 1 ? "" : "s"} left out`] : [];
   const paid = (period, boosts) =>
     excludeBoosted(key === "interactions" ? ig.interactions?.[period] : ig.parts?.[period]?.[key === "shares_reposts" ? "shares" : key], boosts, key === "shares_reposts" ? "shares" : key).removed;
   return {
-    weekly: { value: value(week), display: value(week), notes: value(week) == null ? [reason || "Meta didn't return this for every post"] : leftOut },
+    weekly: { value: value(week), display: value(week), notes: value(week) == null ? [reason || why(week || {})] : leftOut },
     monthly: { value: value(month), display: value(month), notes: [] },
-    notes: value(month) == null && value(week) != null ? [month ? "Monthly: Meta didn't return this for every post" : monthNote] : [],
+    notes: value(month) == null && value(week) != null ? [month ? `Monthly: ${why(month)}` : monthNote] : [],
     removed: paid("week", ig.weekBoosts),
     removedMonth: paid("month", ig.monthBoosts),
     source: "Posts published in the period, without stories",
@@ -669,7 +693,7 @@ function addedRow(base, metricKey, metricLabel, part = false) {
 
 /**
  * The sheet's rows, block by block, each block followed by the rows the
- * report adds: engagement's four parts under Engagement, then posts by format.
+ * report adds: engagement's average per post and four parts under Engagement, then posts by format.
  * Added rows carry `extra: true`; the sheet sync leaves them out.
  * @param {object[]} sheetRows  parsed Target Dashboard rows
  * @param {Record<string, { ig: object|null, yt: object|null }>} brands  by brandKey

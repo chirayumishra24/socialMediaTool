@@ -300,10 +300,11 @@ test("averagePerPost leaves boosted posts out and skips unknown numbers", () => 
   assert.deepEqual(averagePerPost([], "youtube"), { posts: 0, values: { views: null, likes: null, comments: null } });
 });
 
-test("sumPostEngagement needs every post's number, and is 0 without posts", () => {
+test("sumPostEngagement needs every post's number, and has no average without posts", () => {
   const known = { interactions: 5, likes: 4, comments: 1, saves: 0, shares: 0 };
-  assert.deepEqual(sumPostEngagement([known, { ...known, saves: null }]), { boosted: 0, interactions: 10, likes: 8, comments: 2, saves: null, shares_reposts: 0 });
-  assert.deepEqual(sumPostEngagement([]), { boosted: 0, interactions: 0, likes: 0, comments: 0, saves: 0, shares_reposts: 0 });
+  assert.deepEqual(sumPostEngagement([known, { ...known, saves: null }]), { boosted: 0, posts: 2, interactions: 10, average: 5, likes: 8, comments: 2, saves: null, shares_reposts: 0 });
+  assert.deepEqual(sumPostEngagement([]), { boosted: 0, posts: 0, interactions: 0, average: null, likes: 0, comments: 0, saves: 0, shares_reposts: 0 });
+  assert.equal(sumPostEngagement([known, { ...known, interactions: null }]).average, null);
 });
 
 test("targetDifference is achieved minus the lowest target", () => {
@@ -342,13 +343,18 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
   const yt = { week: { views: 1 }, month: { views: 2 }, content: { week: { long: 1, short: 3 }, month: { long: 4, short: 9 } } };
   const report = buildTargetReport({ sheetRows, brands: { ccis: { ig, yt } } });
   assert.deepEqual(report.map((r) => r.metricKey), [
-    "followers_growth", "engagement", "likes", "comments", "saves", "shares_reposts", "impressions",
+    "followers_growth", "engagement", "average", "likes", "comments", "saves", "shares_reposts", "impressions",
     "reels", "carousels", "static_posts",
     "views", "long_videos", "shorts",
   ]);
   const row = (key) => report.find((r) => r.metricKey === key);
   // Only the week's own posts count, not the account's 100 interactions and 60 likes; the boosted one is left out.
   assert.deepEqual([row("engagement").weekly.value, row("engagement").weekly.difference], [41, -259]);
+  // 41 over the 2 posts it counts, not over all 3.
+  assert.deepEqual([row("average").weekly.value, row("average").metricLabel, row("average").part, row("average").extra], [21, "Avg. engagement per post", true, true]);
+  const quiet = buildTargetReport({ sheetRows, brands: { ccis: { yt, ig: { ...ig, engagement: { week: sumPostEngagement([]), month: sumPostEngagement([]) } } } } });
+  const none = quiet.find((r) => r.metricKey === "average");
+  assert.deepEqual([none.weekly.value, none.notes], [null, ["No posts to average"]]);
   assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [31, 6, null]);
   assert.deepEqual(row("likes").notes, ["1 boosted post left out", "too many"]);
   assert.equal(row("likes").part, true);
@@ -363,7 +369,7 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
 test("added rows say why they are empty when Instagram isn't connected", () => {
   const sheetRows = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
   const report = buildTargetReport({ sheetRows, brands: { ccis: { ig: { connected: false, reason: "Instagram isn't connected" }, yt: null } } });
-  assert.equal(report.length, 1 + 4 + 3);
+  assert.equal(report.length, 1 + 5 + 3);
   for (const r of report) assert.deepEqual([r.weekly.value, r.notes], [null, ["Instagram isn't connected"]]);
 });
 

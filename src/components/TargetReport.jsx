@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Loader2, RefreshCw, SlidersHorizontal } from
 import PodcastReport from "@/components/PodcastReport";
 import { STATUS_CELL, STATUS_WORD, show, signed } from "@/components/report-status";
 import { PODCASTS_KEY } from "@/lib/report-access";
-import { formatTarget, layoutBlock, parseSavedFilters } from "@/lib/target-report-view";
+import { formatTarget, layoutBlock, metricLabel, parseSavedFilters } from "@/lib/target-report-view";
 import { getPresetWeek, shiftWeekBounds } from "@/lib/week-filter";
 
 const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube" };
@@ -22,8 +22,6 @@ const POST_COLUMNS = {
   youtube: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"]],
 };
 
-const metricLabel = (row) =>
-  row.metricLabel.replace(/^followers\s+growth$/i, "Followers Growth").replace(/^impressions?$/i, "Views");
 const postDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Fixed shares of the width, so the table always fits and text wraps instead.
@@ -362,7 +360,7 @@ function CompactBlock({ view, boosts, totals, posts, report }) {
           )}
           {rows.filter((r) => !noNumbers || r.targets.weekly || r.targets.monthly).map((row) => (
             <tr key={row.id}>
-              <th scope="row" className={label}>{row.part ? <span className="block pl-3 font-medium text-slate-700">{metricLabel(row)}</span> : metricLabel(row)}</th>
+              <th scope="row" className={label}>{row.part ? <span className="-mr-3 block pl-1.5 font-medium text-slate-700">{metricLabel(row)}</span> : metricLabel(row)}</th>
               <CompactCell cell={row.weekly} target={row.targets.weekly} noNumbers={noNumbers} />
               <CompactCell cell={row.monthly} target={row.targets.monthly} noNumbers={noNumbers} />
             </tr>

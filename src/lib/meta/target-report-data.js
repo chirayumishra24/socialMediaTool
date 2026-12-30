@@ -17,11 +17,10 @@ import { fetchYouTubeChannelAnalytics } from "../youtube-analytics";
 import { toIsoDate } from "../week-filter";
 import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
 import { PODCASTS_KEY } from "../report-access";
+import { editablePeriods, periodId, usualTargets } from "../report-targets";
+import { getSetTargets } from "../report-targets-store";
 import {
-  addAccountBranches,
   addDays,
-  addMissingBranches,
-  addPostingTargets,
   adToBoost,
   averagePerPost,
   boostDates,
@@ -37,6 +36,7 @@ import {
   mergeBoosts,
   organicInWindow,
   reachesBack,
+  reportRows,
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
@@ -422,9 +422,9 @@ const inFlight = new Map();
 
 async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   const accountId = account.id;
-  // v4: engagement comes from the period's posts. The month is in the key
+  // v5: engagement has its average per post. The month is in the key
   // because it can change within a week.
-  const key = `target_report_v4_${windows.week.startDate}_${windows.month.startDate}`;
+  const key = `target_report_v5_${windows.week.startDate}_${windows.month.startDate}`;
   if (!force) {
     const hit = await getCachedMetaResponse(accountId, key, { ttlMs: maxAgeMs });
     if (hit?.data && (!hit.data.partial || Date.now() - Date.parse(hit.fetchedAt) < PARTIAL_TTL_MS)) return hit.data;
@@ -459,12 +459,11 @@ async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
  * Every row the report covers: the Target Dashboard tab's, then CCWS (with the
  * CCIS targets), then each account added in Admin that no branch covers yet.
  */
-async function loadReportRows(force, { withAccounts = true } = {}) {
+async function loadRowSources(force, { withAccounts = true } = {}) {
   await ensureAccountsLoaded();
   const [sheet, accounts] = await Promise.all([loadTargetSheetCached(force), listPublicAccounts()]);
-  const rows = addMissingBranches(addPostingTargets(sheet.rows));
-  if (!withAccounts) return rows;
-  const covered = new Set(brandsOf(rows).map((b) => matchAccountForBrandKey(b.brandKey, accounts)?.id));
+  if (!withAccounts) return [sheet.rows, []];
+  const covered = new Set(brandsOf(reportRows(sheet.rows)).map((b) => matchAccountForBrandKey(b.brandKey, accounts)?.id));
   const added = accounts
     .filter((a) => !covered.has(a.id))
     .map((a) => ({
@@ -473,7 +472,26 @@ async function loadReportRows(force, { withAccounts = true } = {}) {
       youtube: Boolean(String(a.youtubeChannel || "").trim()),
       ccisInstagramTargets: a.ccisInstagramTargets,
     }));
-  return addAccountBranches(rows, added);
+  return [sheet.rows, added];
+}
+
+/** The same rows with the targets set for these dates. */
+async function loadReportRows(windows, force, options) {
+  const [sources, [weekly, monthly]] = await Promise.all([
+    loadRowSources(force, options),
+    getSetTargets([periodId("weekly", windows.week.startDate), periodId("monthly", windows.month.startDate)]),
+  ]);
+  return reportRows(...sources, { weekly, monthly });
+}
+
+/** For the Set targets page: the metrics, and each period with its usual and set targets. */
+export async function loadTargetEditor(now = new Date()) {
+  const periods = editablePeriods(now);
+  const [sources, set] = await Promise.all([loadRowSources(false), getSetTargets(periods.map((p) => p.id))]);
+  return {
+    rows: reportRows(...sources).map(({ id, brandKey, brandLabel, platform, metricLabel }) => ({ id, brandKey, brandLabel, platform, metricLabel })),
+    periods: periods.map((p, i) => ({ ...p, set: set[i], usual: usualTargets(sources, p.period, set[i]) })),
+  };
 }
 
 function brandsOf(sheetRows) {
@@ -484,7 +502,7 @@ function brandsOf(sheetRows) {
 
 /** Branches a report or a shared link can include, then the Podcasts section. */
 export async function listReportBrands() {
-  return [...brandsOf(await loadReportRows(false)), { brandKey: PODCASTS_KEY, label: "Podcasts" }];
+  return [...brandsOf(reportRows(...(await loadRowSources(false)))), { brandKey: PODCASTS_KEY, label: "Podcasts" }];
 }
 
 /**
@@ -501,7 +519,7 @@ export async function loadTargetReport(
   { include = () => true, force = false, maxAgeMs = CACHE_TTL_MS, now = new Date(), withAccounts = true } = {}
 ) {
   await ensureAccountsLoaded();
-  const [sheetRows, accounts] = await Promise.all([loadReportRows(force, { withAccounts }), listPublicAccounts()]);
+  const [sheetRows, accounts] = await Promise.all([loadReportRows(windows, force, { withAccounts }), listPublicAccounts()]);
   const shown = brandsOf(sheetRows)
     .map((b) => ({ ...b, account: matchAccountForBrandKey(b.brandKey, accounts) }))
     .filter((b) => include(b.brandKey, b.account));
