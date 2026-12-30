@@ -1,5 +1,6 @@
 /** Targets set for one week or month, one Firestore document each (`report_targets/weekly_2026-12-28`). */
 import { getFirestore } from "./meta/analytics-store";
+import { periodId } from "./report-targets";
 
 const COLLECTION = "report_targets";
 // Development without Firestore. On globalThis so every route sees one copy.
@@ -10,6 +11,12 @@ export async function getSetTargets(ids) {
   const db = await getFirestore();
   if (!db) return ids.map((id) => memory.get(id) || {});
   return (await Promise.all(ids.map((id) => db.collection(COLLECTION).doc(id).get()))).map((d) => d.data()?.targets || {});
+}
+
+/** What is set for a report's week and month: { weekly, monthly }. */
+export async function getTargetsFor({ week, month }) {
+  const [weekly, monthly] = await getSetTargets([periodId("weekly", week.startDate), periodId("monthly", month.startDate)]);
+  return { weekly, monthly };
 }
 
 /** Changes only the rows given, so two people can save at once; an empty text removes the row's target. */

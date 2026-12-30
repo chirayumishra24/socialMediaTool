@@ -2,6 +2,7 @@
 import { fetchPodcastPlaylists, fetchYouTubeChannelAnalytics } from "./youtube-analytics";
 import { PODCAST_CHANNELS, buildPodcastReport, isPodcastPlaylist, podcastSheetRows, podcastsOf, readSince } from "./podcast-report";
 import { getPodcastSchools } from "./podcast-store";
+import { getTargetsFor } from "./report-targets-store";
 import { loadTargetSheetCached } from "./targets-sheet";
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -22,9 +23,9 @@ async function loadChannel(channel, { force, maxAgeMs }) {
 
 /** Never throws: without the podcasts the rest of the report must still open. */
 export async function loadPodcastReport(windows, { force = false, maxAgeMs = CACHE_TTL_MS } = {}) {
-  let chosen, sheet;
+  let chosen, sheet, set;
   try {
-    [chosen, sheet] = await Promise.all([getPodcastSchools(), loadTargetSheetCached(force)]);
+    [chosen, sheet, set] = await Promise.all([getPodcastSchools(), loadTargetSheetCached(force), getTargetsFor(windows)]);
   } catch (err) {
     console.error("[Podcasts] Reading the chosen schools or the targets failed:", err);
     return { error: "The podcasts couldn't be loaded. Please try again in a few minutes." };
@@ -40,7 +41,7 @@ export async function loadPodcastReport(windows, { force = false, maxAgeMs = CAC
       }
     })
   );
-  return buildPodcastReport(loaded, windows, sheet.podcastRows);
+  return buildPodcastReport(loaded, windows, sheet.podcastRows, set);
 }
 
 /** Results for the sheet's podcast rows; nothing is fetched when it has none. */

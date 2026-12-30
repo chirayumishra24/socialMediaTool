@@ -6,7 +6,7 @@ import { useToast } from "@/components/ui/Toast";
 import { TARGET_PATTERN, formatTarget, metricLabel } from "@/lib/target-report-view";
 import { formatDay } from "@/lib/week-filter";
 
-const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube" };
+const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube", podcast: "Podcasts" };
 const BUTTON = "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50";
 
 async function api(options) {
@@ -111,7 +111,7 @@ export default function ReportTargets() {
 
       <div className="max-w-3xl space-y-1 text-sm text-slate-700">
         <p>
-          A target here counts for {period.label} only. Leave a box empty to use the usual target. Branches that follow CCIS follow what you set for CCIS too, unless you give them their own.
+          A target here counts for {period.label} only. Leave a box empty to use the usual target. Branches that follow CCIS follow what you set for CCIS too, unless you give them their own. Podcasts have their own targets, at the end of the page.
         </p>
         {period.shownFrom && <p>The report shows these dates from {formatDay(period.shownFrom)}.</p>}
       </div>

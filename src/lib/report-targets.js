@@ -8,6 +8,8 @@ import { TARGET_PATTERN, metricLabel } from "./target-report-view.js";
 import { parseTargetValue } from "./targets-sheet.js";
 import { formatWeekLabel, getPresetWeek, shiftWeekBounds, toIsoDate } from "./week-filter.js";
 
+const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube", podcast: "Podcasts" };
+
 export const periodId = (period, startDate) => `${period}_${startDate}`;
 
 /**
@@ -62,7 +64,7 @@ export function validateSetTargets(body, { rows, periods }) {
     if (!row || typeof raw !== "string") return { error: "Unknown metric. Reload the page and try again." };
     const text = raw.trim();
     if (text && !isTarget(text)) {
-      return { error: `${row.brandLabel} ${row.platform === "youtube" ? "YouTube" : "Instagram"}, ${metricLabel(row)}: write a number above 0, like 800, 5k or 8000-10000.` };
+      return { error: `${row.brandLabel} ${PLATFORM_LABELS[row.platform]}, ${metricLabel(row)}: write a number above 0, like 800, 5k or 8000-10000.` };
     }
     targets[rowId] = text;
   }

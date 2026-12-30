@@ -71,6 +71,25 @@ export function layoutBlock(allRows, { belowOnly = false } = {}) {
   };
 }
 
+const PODCAST_METRICS = [["episodes", "Episodes"], ["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["clips", "Teasers"]];
+
+/** One school's podcasts as metric rows, shaped like the rows of the target tables. */
+export function podcastBlock(school, { belowOnly = false } = {}) {
+  const rows = PODCAST_METRICS.map(([key, metricLabel]) => {
+    const cell = (period) => {
+      const about = school.targets[period][key];
+      return { value: school[period]?.[key] ?? null, difference: about?.difference ?? null, progress: { status: about?.status || "qualitative" } };
+    };
+    const target = (period) => school.targets[period][key]?.target || "";
+    return { id: key, metricLabel, weekly: cell("weekly"), monthly: cell("monthly"), targets: { weekly: target("weekly"), monthly: target("monthly") } };
+  });
+  return {
+    rows: belowOnly ? rows.filter(isBelow) : rows,
+    missing: { weekly: !school.weekly, monthly: !school.monthly },
+    met: Object.fromEntries(PERIODS.map((p) => [p, metTargets(rows, p)])),
+  };
+}
+
 /** Filters saved by an earlier visit; anything unreadable means none. */
 export function parseSavedFilters(text) {
   let saved = null;

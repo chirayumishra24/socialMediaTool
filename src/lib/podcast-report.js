@@ -1,10 +1,10 @@
 /**
  * Rules for the Podcasts section of /report: which videos are podcasts, whether
  * one is an episode or a teaser, which school it belongs to, the totals, and
- * how they compare with the targets in the Target Dashboard tab.
+ * how they compare with the targets in the Target Dashboard tab or set on /admin/targets.
  */
 import { itemsIn, targetDifference } from "./target-report.js";
-import { evaluateTargetProgress } from "./targets-sheet.js";
+import { evaluateTargetProgress, parseTargetValue } from "./targets-sheet.js";
 import { toIsoDate } from "./week-filter.js";
 
 export const PODCAST_SCHOOLS = [
@@ -108,16 +108,38 @@ export function readPodcastTarget(row) {
 
 const PERIOD_KEYS = ["weekly", "monthly"];
 
+/**
+ * One row per school, then all schools together, and metric with its targets:
+ * the one set on /admin/targets for these dates, else the sheet's, else none.
+ * @param {object[]} sheetRows  the sheet's podcast rows
+ * @param {{ weekly?: Record<string, string>, monthly?: Record<string, string> }} [set]  target text by row id
+ */
+export function podcastTargetRows(sheetRows, set = {}) {
+  const inSheet = sheetRows.map((t) => ({ ...t, about: readPodcastTarget(t) }));
+  return [...PODCAST_SCHOOLS, { key: "total", label: "All schools" }].flatMap(({ key, label }) =>
+    TARGET_METRICS.map(([metric]) => {
+      const id = `podcast__${key}__${metric}`;
+      const target = (period) => {
+        const usual = inSheet.findLast((t) => t.about?.school === key && t.about.metric === metric && t[period].display);
+        return set[period]?.[id] ? parseTargetValue(set[period][id]) : usual?.[period] || parseTargetValue("");
+      };
+      return {
+        id, school: key, metric, brandKey: `podcast-${key}`, brandLabel: label, platform: "podcast",
+        metricLabel: metric[0].toUpperCase() + metric.slice(1), weekly: target("weekly"), monthly: target("monthly"),
+      };
+    })
+  );
+}
+
 /** Each row's results against its targets: { weekly: { views: { target, difference, status } }, monthly }. */
 function withTargets(row, school, targetRows) {
   const targets = { weekly: {}, monthly: {} };
   for (const t of targetRows) {
-    const about = readPodcastTarget(t);
-    if (about?.school !== school) continue;
+    if (t.school !== school) continue;
     for (const period of PERIOD_KEYS) {
       if (!t[period].display) continue;
-      const value = row[period]?.[about.metric] ?? null;
-      targets[period][about.metric] = {
+      const value = row[period]?.[t.metric] ?? null;
+      targets[period][t.metric] = {
         target: t[period].display,
         difference: targetDifference(value, t[period]),
         status: evaluateTargetProgress(value, t[period]).status,
@@ -143,9 +165,11 @@ export function podcastSheetRows(report, targetRows) {
  * @param {{ channel: object, podcasts: object[]|null, since: string|null }[]} loaded
  *   `podcasts` is null when the channel couldn't be read; `since` is the oldest
  *   day read when the video list was cut short, else null.
- * @param {object[]} [targetRows]  the sheet's podcast rows
+ * @param {object[]} [sheetRows]  the sheet's podcast rows
+ * @param {object} [set]  targets set for these dates, as podcastTargetRows takes them
  */
-export function buildPodcastReport(loaded, { week, month }, targetRows = []) {
+export function buildPodcastReport(loaded, { week, month }, sheetRows = [], set = {}) {
+  const targetRows = podcastTargetRows(sheetRows, set);
   const all = loaded.flatMap((l) => l.podcasts || []);
   const covers = (l, window) => Boolean(l.podcasts) && (!l.since || l.since < window.startDate);
   const inside = (window) => itemsIn(all, window, (p) => p.publishedAt).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
@@ -172,7 +196,7 @@ export function buildPodcastReport(loaded, { week, month }, targetRows = []) {
     rows: rows.map((r) => withTargets(r, r.school, targetRows)),
     total: withTargets({ weekly: total("weekly"), monthly: total("monthly") }, "total", targetRows),
     items,
-    unknownTargets: [...new Set(targetRows.filter((t) => !readPodcastTarget(t)).map((t) => `${t.sectionTitle}: ${t.metricLabel}`))],
+    unknownTargets: [...new Set(sheetRows.filter((t) => !readPodcastTarget(t)).map((t) => `${t.sectionTitle}: ${t.metricLabel}`))],
     unreadable: loaded.filter((l) => !l.podcasts).map((l) => l.channel.name),
   };
 }

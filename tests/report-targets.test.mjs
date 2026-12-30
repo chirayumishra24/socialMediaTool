@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TARGET_EDITORS, canSetTargets } from "../src/lib/report-access.js";
 import { editablePeriods, usualTargets, validateSetTargets } from "../src/lib/report-targets.js";
+import { podcastTargetRows } from "../src/lib/podcast-report.js";
 import { reportRows } from "../src/lib/target-report.js";
 import { TARGET_PATTERN } from "../src/lib/target-report-view.js";
 import { parseTargetDashboardCsv } from "../src/lib/targets-sheet.js";
@@ -64,6 +65,10 @@ test("validateSetTargets takes numbers, k and ranges, and an empty text to undo"
     assert.match(one(bad).error, /^CCIS Instagram, Engagement: write a number/, bad);
   }
   assert.ok(check({ nope: "5" }).error);
+  const withPodcasts = { ...editor, rows: [...editor.rows, ...podcastTargetRows([])] };
+  const podcast = (text) => validateSetTargets({ id: "monthly_2027-01-01", targets: { podcast__cchs__views: text } }, withPodcasts);
+  assert.deepEqual(podcast("2k").value, { id: "monthly_2027-01-01", targets: { podcast__cchs__views: "2k" } });
+  assert.match(podcast("many").error, /^CCHS Podcasts, Views: write a number/);
   assert.ok(check({ ccis__instagram__engagement: 5 }).error);
   assert.ok(check({}).error);
   assert.ok(check({ ccis__instagram__engagement: "5" }, "weekly_2027-02-01").error, "too far ahead");

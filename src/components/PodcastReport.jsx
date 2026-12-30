@@ -2,30 +2,16 @@
 
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { STATUS_CELL, STATUS_WORD, show, signed } from "@/components/report-status";
-import { formatTarget } from "@/lib/target-report-view";
+import { COMPACT_NUMBER, CompactCell, LINE, MetCounts, PeriodCells, THICK, THIN } from "@/components/ReportCells";
+import { show } from "@/components/report-status";
+import { podcastBlock } from "@/lib/target-report-view";
 
-const COLUMNS = [["episodes", "Episodes"], ["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["clips", "Teasers"]];
 const PERIODS = [["weekly", "Weekly", "week"], ["monthly", "Monthly", "month"]];
-const LINE = "border-b border-slate-300";
-const THICK = "border-r-2 border-r-slate-700";
+// School and Metric, then Target, Achieved, Difference and Target vs Actual twice.
+const COLUMN_WIDTHS = ["13%", "11%", ...Array(8).fill("9.5%")];
+const FRAME = "overflow-hidden rounded-xl border border-slate-500 bg-white text-sm text-slate-800";
 
 const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
-
-/** What a number is measured against, under it; nothing without a target. */
-function Against({ target }) {
-  if (!target) return null;
-  return (
-    <>
-      <span className="block text-xs font-normal text-slate-600">Target {formatTarget(target.target)}</span>
-      {STATUS_WORD[target.status] && (
-        <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-bold ${STATUS_CELL[target.status]}`}>
-          {STATUS_WORD[target.status]}{target.difference ? ` ${signed(target.difference)}` : ""}
-        </span>
-      )}
-    </>
-  );
-}
 
 /** Lets a report admin say which school an episode belongs to. */
 function SchoolPicker({ item, schools, onSaved }) {
@@ -66,7 +52,7 @@ function SchoolPicker({ item, schools, onSaved }) {
 function Episodes({ title, items, schools, canEdit, onSaved }) {
   const label = (key) => schools.find((s) => s.key === key)?.label || "School not set";
   return (
-    <details className="group border-t border-slate-300">
+    <details className="group border-slate-300 not-first:border-t">
       <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-slate-900 hover:bg-slate-50">
         <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
         {title} ({items.length})
@@ -102,9 +88,62 @@ function Episodes({ title, items, schools, canEdit, onSaved }) {
   );
 }
 
-const isBelow = (r) => PERIODS.some(([key]) => Object.values(r.targets[key]).some((t) => t.status === "behind"));
+function SchoolRows({ block, first }) {
+  const { label, rows, missing, met } = block;
+  return (
+    <tbody className={`[&>tr:last-child>*]:border-b-0 ${first ? "" : "[&>tr:first-child>*]:border-t-2 [&>tr:first-child>*]:border-t-slate-700"}`}>
+      {rows.map((row, i) => (
+        <tr key={row.id}>
+          {i === 0 && (
+            <th scope="rowgroup" rowSpan={rows.length} className={`${LINE} ${THICK} bg-slate-50 px-3 py-2 text-left align-top`}>
+              <span className="block text-base font-bold text-slate-900">{label}</span>
+              <MetCounts met={met} className="mt-2 space-y-1" />
+            </th>
+          )}
+          <th scope="row" className={`${LINE} ${THIN} px-3 py-1.5 text-left font-semibold text-slate-900`}>{row.metricLabel}</th>
+          {PERIODS.map(([key]) => (
+            <PeriodCells key={key} cell={row[key]} target={row.targets[key]} slim missing={missing[key]} rowSpan={rows.length} first={i === 0} />
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  );
+}
 
-/** Podcasts per school, apart from the target tables. */
+/** The same school below 1024 px. */
+function CompactSchool({ block, dates }) {
+  const label = "border-t border-slate-300 px-3 py-2 text-left align-top font-semibold text-slate-900";
+  return (
+    <section className={FRAME}>
+      <div className="flex items-start justify-between gap-4 bg-slate-50 p-3">
+        <h3 className="text-base font-bold text-slate-900">{block.label}</h3>
+        <MetCounts met={block.met} className="flex gap-4 text-right" />
+      </div>
+      <table className="w-full table-fixed border-separate border-spacing-0">
+        <thead className="bg-[#E4EBF3] text-xs text-slate-900">
+          <tr>
+            <th scope="col" className={`${label} w-[32%]`}>Metric</th>
+            {PERIODS.map(([key, title, window]) => (
+              <th key={key} scope="col" className={COMPACT_NUMBER}>
+                {title}<span className="block font-medium text-slate-700">{dates[window].label}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row) => (
+            <tr key={row.id}>
+              <th scope="row" className={label}>{row.metricLabel}</th>
+              {PERIODS.map(([key]) => <CompactCell key={key} cell={row[key]} target={row.targets[key]} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Podcasts per school against their targets, laid out like the target tables. */
 export default function PodcastReport({ podcasts, week, month, belowOnly = false, canEdit = false, onSaved }) {
   if (podcasts.error) {
     return (
@@ -115,13 +154,11 @@ export default function PodcastReport({ podcasts, week, month, belowOnly = false
     );
   }
   const dates = { week, month };
-  const all = [...podcasts.rows, { school: "total", label: "All podcasts", ...podcasts.total }];
-  const rows = belowOnly ? all.filter(isBelow) : all;
-  const missing = <span className="text-xs font-normal text-slate-600">Not available</span>;
-  const number = "px-2 py-2.5 text-right align-top tabular-nums";
-  const strong = (r) => (r.school === "total" ? "bg-slate-100 font-bold text-slate-900" : "");
+  const blocks = [...podcasts.rows, { school: "total", label: "All schools", ...podcasts.total }]
+    .map((r) => ({ key: r.school || "none", label: r.label, ...podcastBlock(r, { belowOnly }) }))
+    .filter((b) => b.rows.length);
 
-  if (!rows.length) return <p className="text-sm text-slate-700">No podcast numbers are below target here.</p>;
+  if (!blocks.length) return <p className="text-sm text-slate-700">No podcast numbers are below target here.</p>;
 
   return (
     <section className="space-y-3">
@@ -131,77 +168,35 @@ export default function PodcastReport({ podcasts, week, month, belowOnly = false
           Episodes published on YouTube in these dates, with their views, likes and comments so far. Teasers are counted, but their views aren&apos;t included.
         </p>
       </div>
-      <div className="overflow-hidden rounded-xl border border-slate-500 bg-white text-sm text-slate-800">
-        <table className="hidden w-full table-fixed border-separate border-spacing-0 lg:table">
+      <div className={`${FRAME} hidden lg:block`}>
+        <table className="w-full table-fixed border-separate border-spacing-0">
+          <colgroup>{COLUMN_WIDTHS.map((width, i) => <col key={i} style={{ width }} />)}</colgroup>
           <thead className="bg-[#E4EBF3] text-xs text-slate-900">
             <tr>
-              <th scope="col" rowSpan={2} className={`w-[14%] border-b-2 border-b-slate-700 ${THICK} px-3 text-left`}>School</th>
-              {PERIODS.map(([key, title, window], i) => (
-                <th key={key} scope="colgroup" colSpan={COLUMNS.length} className={`${LINE} ${i ? "" : THICK} bg-[#D3DEEA] py-2`}>
+              <th scope="col" rowSpan={2} className={`border-b-2 border-b-slate-700 ${THICK} px-3 text-left`}>School</th>
+              <th scope="col" rowSpan={2} className={`border-b-2 border-b-slate-700 ${THICK} px-3 text-left`}>Metric</th>
+              {PERIODS.map(([key, title, window]) => (
+                <th key={key} scope="colgroup" colSpan={4} className={`${LINE} ${THICK} bg-[#D3DEEA] py-2`}>
                   <span className="text-sm">{title}</span>
                   <span className="block font-medium text-slate-700">{dates[window].label}</span>
                 </th>
               ))}
             </tr>
             <tr>
-              {PERIODS.flatMap(([key], i) =>
-                COLUMNS.map(([field, title], j) => (
-                  <th key={`${key} ${field}`} scope="col" className={`border-b-2 border-b-slate-700 px-2 py-2 text-right ${!i && j === COLUMNS.length - 1 ? THICK : ""}`}>{title}</th>
+              {PERIODS.flatMap(([key]) =>
+                ["Target", "Achieved", "Difference", "Target vs Actual"].map((title, i) => (
+                  <th key={`${key} ${title}`} scope="col" className={`border-b-2 border-b-slate-700 px-1.5 py-2 ${i === 3 ? `${THICK} text-center` : `${THIN} text-right`}`}>{title}</th>
                 ))
               )}
             </tr>
           </thead>
-          <tbody className="[&>tr:last-child>*]:border-b-0">
-            {rows.map((r) => (
-              <tr key={r.school || "none"} className={strong(r)}>
-                <th scope="row" className={`${LINE} ${THICK} px-3 py-2.5 text-left align-top font-semibold text-slate-900`}>{r.label}</th>
-                {PERIODS.map(([key], i) =>
-                  r[key] ? (
-                    COLUMNS.map(([field], j) => (
-                      <td key={`${key} ${field}`} className={`${LINE} ${number} ${!i && j === COLUMNS.length - 1 ? THICK : ""}`}>
-                        {show(r[key][field])}
-                        <Against target={r.targets[key][field]} />
-                      </td>
-                    ))
-                  ) : (
-                    <td key={key} colSpan={COLUMNS.length} className={`${LINE} ${i ? "" : THICK} px-2 py-2.5 text-center`}>{missing}</td>
-                  )
-                )}
-              </tr>
-            ))}
-          </tbody>
+          {blocks.map((b, i) => <SchoolRows key={b.key} block={b} first={i === 0} />)}
         </table>
-
-        <table className="w-full table-fixed border-separate border-spacing-0 lg:hidden">
-          <thead className="bg-[#E4EBF3] text-xs text-slate-900">
-            <tr>
-              <th scope="col" className={`${LINE} w-[34%] px-3 py-2 text-left`}>School</th>
-              {PERIODS.map(([key, title, window]) => (
-                <th key={key} scope="col" className={`${LINE} px-2 py-2 text-right`}>
-                  {title}<span className="block font-medium text-slate-700">{dates[window].label}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="[&>tr:last-child>*]:border-b-0">
-            {rows.map((r) => (
-              <tr key={r.school || "none"} className={strong(r)}>
-                <th scope="row" className={`${LINE} px-3 py-2 text-left align-top font-semibold text-slate-900`}>{r.label}</th>
-                {PERIODS.map(([key]) => (
-                  <td key={key} className={`${LINE} px-2 py-2 text-right align-top text-xs font-normal tabular-nums`}>
-                    {r[key] ? COLUMNS.map(([field, title]) => (
-                      <span key={field} className="block py-0.5">
-                        {title} <b className="text-sm text-slate-900">{show(r[key][field])}</b>
-                        <Against target={r.targets[key][field]} />
-                      </span>
-                    )) : missing}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
+      </div>
+      <div className="grid items-start gap-5 md:grid-cols-2 lg:hidden">
+        {blocks.map((b) => <CompactSchool key={b.key} block={b} dates={dates} />)}
+      </div>
+      <div className={FRAME}>
         {PERIODS.map(([key, title, window]) => (
           <Episodes
             key={key}

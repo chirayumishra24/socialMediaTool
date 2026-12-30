@@ -17,8 +17,9 @@ import { fetchYouTubeChannelAnalytics } from "../youtube-analytics";
 import { toIsoDate } from "../week-filter";
 import { loadTargetSheetCached, matchAccountForBrandKey, getTargetSheetEditUrl } from "../targets-sheet";
 import { PODCASTS_KEY } from "../report-access";
-import { editablePeriods, periodId, usualTargets } from "../report-targets";
-import { getSetTargets } from "../report-targets-store";
+import { podcastTargetRows } from "../podcast-report";
+import { editablePeriods, usualTargets } from "../report-targets";
+import { getSetTargets, getTargetsFor } from "../report-targets-store";
 import {
   addDays,
   adToBoost,
@@ -477,20 +478,24 @@ async function loadRowSources(force, { withAccounts = true } = {}) {
 
 /** The same rows with the targets set for these dates. */
 async function loadReportRows(windows, force, options) {
-  const [sources, [weekly, monthly]] = await Promise.all([
-    loadRowSources(force, options),
-    getSetTargets([periodId("weekly", windows.week.startDate), periodId("monthly", windows.month.startDate)]),
-  ]);
-  return reportRows(...sources, { weekly, monthly });
+  const [sources, set] = await Promise.all([loadRowSources(force, options), getTargetsFor(windows)]);
+  return reportRows(...sources, set);
 }
 
 /** For the Set targets page: the metrics, and each period with its usual and set targets. */
 export async function loadTargetEditor(now = new Date()) {
   const periods = editablePeriods(now);
-  const [sources, set] = await Promise.all([loadRowSources(false), getSetTargets(periods.map((p) => p.id))]);
+  const [sources, { podcastRows }, set] = await Promise.all([
+    loadRowSources(false), loadTargetSheetCached(false), getSetTargets(periods.map((p) => p.id)),
+  ]);
+  const podcasts = podcastTargetRows(podcastRows);
+  const usual = (period, i) => ({
+    ...usualTargets(sources, period, set[i]),
+    ...Object.fromEntries(podcasts.map((r) => [r.id, r[period].display])),
+  });
   return {
-    rows: reportRows(...sources).map(({ id, brandKey, brandLabel, platform, metricLabel }) => ({ id, brandKey, brandLabel, platform, metricLabel })),
-    periods: periods.map((p, i) => ({ ...p, set: set[i], usual: usualTargets(sources, p.period, set[i]) })),
+    rows: [...reportRows(...sources), ...podcasts].map(({ id, brandKey, brandLabel, platform, metricLabel }) => ({ id, brandKey, brandLabel, platform, metricLabel })),
+    periods: periods.map((p, i) => ({ ...p, set: set[i], usual: usual(p.period, i) })),
   };
 }
 

@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
 import PodcastReport from "@/components/PodcastReport";
-import { STATUS_CELL, STATUS_WORD, show, signed } from "@/components/report-status";
+import { Achieved, COMPACT_NUMBER, CompactCell, LINE, MetCounts, NoNumbers, PeriodCells, THICK, THIN } from "@/components/ReportCells";
+import { STATUS_CELL, show } from "@/components/report-status";
 import { PODCASTS_KEY } from "@/lib/report-access";
 import { formatTarget, layoutBlock, metricLabel, parseSavedFilters } from "@/lib/target-report-view";
 import { getPresetWeek, shiftWeekBounds } from "@/lib/week-filter";
 
 const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube" };
-const STATUS_TEXT = { achieved: "text-emerald-700", "on-track": "text-amber-700", behind: "text-rose-700" };
 
 const STATUS_KEY = [
   { status: "achieved", label: "Target met" },
@@ -26,23 +26,7 @@ const postDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "nume
 
 // Fixed shares of the width, so the table always fits and text wraps instead.
 const COLUMN_WIDTHS = ["7.5%", "9%", "5.25%", "6.75%", "7.25%", "5%", "5.25%", "6.75%", "7.25%", "5%", "7%", "9.5%", "7.5%", "11%"];
-// Cells draw their own right and bottom lines: shared (collapsed) borders would
-// scroll away from under the fixed heading rows.
-const LINE = "border-b border-slate-300";
-const THIN = "border-r";
-const THICK = "border-r-2 border-r-slate-700";
-
 const Dash = () => <span className="text-slate-400" aria-hidden="true">–</span>;
-
-/** The number achieved; why one is missing stays in the data notes. */
-function Achieved({ cell }) {
-  return cell.value == null ? <span className="text-xs font-normal text-slate-600">Not available</span> : <span className="whitespace-nowrap">{show(cell.value)}</span>;
-}
-
-function Difference({ cell }) {
-  if (cell.difference == null) return null;
-  return <span className={`whitespace-nowrap ${STATUS_TEXT[cell.progress.status] || ""}`}>{signed(cell.difference)}</span>;
-}
 
 /** What boosts brought, which no other column counts, then the posts. */
 function BoostInfo({ platform, boosts, totals }) {
@@ -92,33 +76,7 @@ function BlockTitle({ row }) {
   );
 }
 
-/** "1 of 3 met" for each period that has targets to check. */
-function MetCounts({ met, className }) {
-  const periods = [["Weekly", met.weekly], ["Monthly", met.monthly]].filter(([, m]) => m);
-  if (!periods.length) return null;
-  return (
-    <dl className={`text-xs font-normal text-slate-700 ${className}`}>
-      {periods.map(([title, m]) => (
-        <div key={title}>
-          <dt>{title}</dt>
-          <dd className="font-bold text-slate-900">{m.met} of {m.of} met</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 const contentLabel = (platform) => (platform === "youtube" ? "Videos posted" : "Posts published");
-
-/** Said once for a block instead of "Not available" in every cell. */
-function NoNumbers({ reason }) {
-  return (
-    <>
-      <span className="block font-semibold text-slate-800">No numbers for these dates</span>
-      {reason && <span className="block text-xs text-slate-600">{reason}</span>}
-    </>
-  );
-}
 
 function PostTitle({ post, noun }) {
   return (
@@ -231,29 +189,6 @@ function PostList({ list, stacked = false }) {
   );
 }
 
-/** Target, Achieved, Difference and Target vs Actual for one period. */
-function PeriodCells({ cell, target, slim, missing, rowSpan, first }) {
-  const base = `${LINE} px-1.5 text-right tabular-nums ${slim ? "py-1.5" : "py-2.5"}`;
-  const status = cell.progress.status;
-  return (
-    <>
-      <td className={`${base} ${THIN}`}>{formatTarget(target)}</td>
-      {missing && first && (
-        <td colSpan={3} rowSpan={rowSpan} className={`${LINE} ${THICK} bg-slate-50 px-3 py-2 text-center align-middle`}>
-          <NoNumbers reason={cell.notes?.[0]} />
-        </td>
-      )}
-      {!missing && (
-        <>
-          <td className={`${base} ${THIN} text-slate-900 ${slim ? "font-semibold" : "font-bold 2xl:text-base"}`}><Achieved cell={cell} /></td>
-          <td className={`${base} ${THIN} font-semibold`}><Difference cell={cell} /></td>
-          <td className={`${LINE} ${THICK} px-1 text-center text-xs font-bold ${STATUS_CELL[status] || ""}`}>{STATUS_WORD[status]}</td>
-        </>
-      )}
-    </>
-  );
-}
-
 /** One brand on one platform: its name spans the metric rows, as in the sheet. */
 function Block({ view, boosts, totals, posts, first }) {
   const { rows, content, missing, met, noNumbers } = view;
@@ -310,24 +245,6 @@ function Block({ view, boosts, totals, posts, first }) {
         </tr>
       )}
     </tbody>
-  );
-}
-
-const COMPACT_NUMBER = "border-l border-t border-slate-300 px-2 py-2 text-right align-top tabular-nums";
-
-/** One period of one metric in the small table. */
-function CompactCell({ cell, target, noNumbers }) {
-  const status = cell.progress.status;
-  return (
-    <td className={COMPACT_NUMBER}>
-      {!noNumbers && <span className="block font-bold text-slate-900"><Achieved cell={cell} /></span>}
-      {target && <span className="block text-xs text-slate-600">Target {formatTarget(target)}</span>}
-      {STATUS_WORD[status] && (
-        <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-bold ${STATUS_CELL[status]}`}>
-          {STATUS_WORD[status]} {signed(cell.difference)}
-        </span>
-      )}
-    </td>
   );
 }
 
