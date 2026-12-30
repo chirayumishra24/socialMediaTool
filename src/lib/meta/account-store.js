@@ -158,6 +158,7 @@ export async function saveDynamicAccount(input) {
       storagePrefix: normalized.storagePrefix,
       brand: normalized.brand,
       metaEnvPrefix: normalized.metaEnvPrefix || null,
+      ccisInstagramTargets: Boolean(input.ccisInstagramTargets ?? existing.ccisInstagramTargets),
       metaAppId: input.metaAppId !== undefined ? String(input.metaAppId || "").trim() : existing.metaAppId || "",
       metaAppSecret:
         input.metaAppSecret && String(input.metaAppSecret).trim()

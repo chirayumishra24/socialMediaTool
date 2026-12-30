@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addAccountBranches,
   addMissingBranches,
+  addPostingTargets,
   adToBoost,
   averagePerPost,
   boostOverlaps,
@@ -24,9 +25,11 @@ import {
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
+  studioMismatch,
+  sumPostEngagement,
   targetDifference,
 } from "../src/lib/target-report.js";
-import { getTargetSheetCsvUrl, matchAccountForBrandKey, parseTargetDashboardCsv } from "../src/lib/targets-sheet.js";
+import { applyRevisedTargets, getTargetSheetCsvUrl, matchAccountForBrandKey, parseTargetDashboardCsv } from "../src/lib/targets-sheet.js";
 
 const NOW = new Date("2026-12-15T06:00:00Z"); // a Tuesday
 const WEEK = { startDate: "2026-12-07", endDate: "2026-12-13" };
@@ -297,6 +300,12 @@ test("averagePerPost leaves boosted posts out and skips unknown numbers", () => 
   assert.deepEqual(averagePerPost([], "youtube"), { posts: 0, values: { views: null, likes: null, comments: null } });
 });
 
+test("sumPostEngagement needs every post's number, and is 0 without posts", () => {
+  const known = { interactions: 5, likes: 4, comments: 1, saves: 0, shares: 0 };
+  assert.deepEqual(sumPostEngagement([known, { ...known, saves: null }]), { boosted: 0, interactions: 10, likes: 8, comments: 2, saves: null, shares_reposts: 0 });
+  assert.deepEqual(sumPostEngagement([]), { boosted: 0, interactions: 0, likes: 0, comments: 0, saves: 0, shares_reposts: 0 });
+});
+
 test("targetDifference is achieved minus the lowest target", () => {
   assert.equal(targetDifference(8500, { min: 8000, max: 10000 }), 500);
   assert.equal(targetDifference(null, { min: 8000 }), null);
@@ -314,6 +323,7 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
     ].join("\n")
   );
   const split = (total, paid) => ({ total, paid });
+  const post = (likes, comments, saves, shares, boosted = false) => ({ likes, comments, saves, shares, interactions: likes + comments + saves + shares, boosted });
   const ig = {
     connected: true,
     followers: { week: { net: 1, pct: null }, month: { net: 2, pct: null } },
@@ -321,9 +331,10 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
     views: { week: split(10, 0), month: split(20, 0) },
     interactions: { week: split(100, 10), month: split(200, 10) },
     parts: {
-      week: { likes: split(60, 6), comments: split(10, 1), saves: split(5, 0), shares: split(20, 3), reposts: split(4, 0) },
-      month: { likes: split(120, 6), comments: split(20, 1), saves: split(10, 0), shares: split(40, 3), reposts: split(null, null) },
+      week: { likes: split(60, 6), comments: split(10, 1), saves: split(5, 0), shares: split(20, 3) },
+      month: { likes: split(120, 6), comments: split(20, 1), saves: split(10, 0), shares: split(40, 3) },
     },
+    engagement: { week: sumPostEngagement([post(20, 2, 1, 4), post(11, 0, 0, 3), post(900, 90, 9, 9, true)]), month: null, monthNote: "too many" },
     content: { week: { reel: 2, carousel: 1, static: 0 }, month: { reel: null, carousel: null, static: null }, monthNote: "too many" },
     weekBoosts: [],
     monthBoosts: [],
@@ -336,12 +347,14 @@ test("buildTargetReport splits engagement under its row and counts posts per blo
     "views", "long_videos", "shorts",
   ]);
   const row = (key) => report.find((r) => r.metricKey === key);
-  assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [54, 6, 114]);
+  // Only the week's own posts count, not the account's 100 interactions and 60 likes; the boosted one is left out.
+  assert.deepEqual([row("engagement").weekly.value, row("engagement").weekly.difference], [41, -259]);
+  assert.deepEqual([row("likes").weekly.value, row("likes").removed, row("likes").monthly.value], [31, 6, null]);
+  assert.deepEqual(row("likes").notes, ["1 boosted post left out", "too many"]);
   assert.equal(row("likes").part, true);
   assert.equal(row("likes").extra, true);
   assert.equal(row("engagement").extra, undefined);
-  // Shares and reposts add up; without reposts the month is shares only.
-  assert.deepEqual([row("shares_reposts").weekly.value, row("shares_reposts").monthly.value], [21, 37]);
+  assert.equal(row("shares_reposts").weekly.value, 7);
   assert.deepEqual([row("reels").weekly.value, row("reels").monthly.value, row("reels").notes], [2, null, ["too many"]]);
   assert.deepEqual([row("shorts").weekly.value, row("shorts").monthly.value, row("shorts").targets.weekly], [3, 9, ""]);
   assert.equal(row("reels").weekly.difference, null);
@@ -383,6 +396,47 @@ test("addMissingBranches gives CCWS the CCIS targets until the sheet has its own
   assert.deepEqual(mixed.map((r) => [r.id, r.weekly.display]), [["ccws__instagram__impressions", "9k"], ["ccws__youtube__views", "800"]]);
 });
 
+test("weekly posting targets count posts of every format, and the sheet's own row wins", () => {
+  const sheet = parseTargetDashboardCsv(
+    ",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k\n,CCIS - YouTube,Video views,800\n,SkilliZee- Instagram,Impressions,5k\n,,Posts,5\n,SkilliZee- YouTube,Views,1500\n,Lata ma'am - Instagram,Impressions,9k\n,Lata ma'am - Youtube,Views,2500"
+  );
+  const rows = addMissingBranches(addPostingTargets(sheet));
+  const targets = rows.filter((r) => ["posts", "videos"].includes(r.metricKey)).map((r) => [r.id, r.weekly.display, r.monthly.display]);
+  assert.deepEqual(targets, [
+    ["skillizee__instagram__posts", "5", ""],
+    ["ccis__instagram__posts", "4", ""], ["ccis__youtube__videos", "3", ""],
+    ["skillizee__youtube__videos", "3", ""],
+    ["lata-maam__instagram__posts", "2", ""], ["lata-maam__youtube__videos", "1", ""],
+    ["ccws__instagram__posts", "4", ""], ["ccws__youtube__videos", "3", ""],
+  ]);
+  assert.deepEqual(addPostingTargets([]), []);
+
+  const ig = { connected: false, reason: "Instagram isn't connected" };
+  const yt = { week: null, month: null, reason: "Down", content: { week: { long: 1, short: 1 }, month: { long: 4, short: null }, monthNote: "too many" } };
+  const report = buildTargetReport({ sheetRows: rows, brands: { ccis: { ig, yt } } });
+  const row = (key) => report.find((r) => r.metricKey === key);
+  assert.deepEqual([row("videos").weekly.value, row("videos").weekly.difference, row("videos").monthly.value, row("videos").notes], [2, -1, null, ["too many"]]);
+  assert.deepEqual([row("posts").weekly.value, row("posts").notes], [null, ["Instagram isn't connected"]]);
+  // Not in the sheet, so the sheet sync leaves it out.
+  assert.equal(row("videos").extra, true);
+});
+
+test("CCIS engagement uses the agreed targets until the sheet is changed, and CCWS follows", () => {
+  const read = (weekly, monthly) => {
+    const sheet = `,Brand,Metric,Weekly Target,Monthly Target\n,CCIS - Instagram,Engagement,${weekly},${monthly}\n,,Impressions,4k,15k\n,SkilliZee- Instagram,Engagement,4k,15k`;
+    return addMissingBranches(applyRevisedTargets(parseTargetDashboardCsv(sheet)))
+      .filter((r) => r.platform === "instagram")
+      .map((r) => [r.brandKey, r.metricKey, r.weekly.min, r.monthly.min]);
+  };
+  assert.deepEqual(read("4k", "15k"), [
+    ["ccis", "engagement", 800, 3000], ["ccis", "impressions", 4000, 15000], ["skillizee", "engagement", 4000, 15000],
+    ["ccws", "engagement", 800, 3000], ["ccws", "impressions", 4000, 15000],
+  ]);
+  assert.deepEqual(read("900", "15k")[0], ["ccis", "engagement", 900, 3000]);
+  const [lata] = applyRevisedTargets(parseTargetDashboardCsv(",Brand,Metric,Weekly Target,Monthly Target\n,Lata ma'am - Instagram,Engagement,2k,5k"));
+  assert.deepEqual([lata.weekly.min, lata.monthly.min], [500, 1250]);
+});
+
 test("addAccountBranches puts accounts added in Admin on the report, without targets", () => {
   const sheet = parseTargetDashboardCsv(",Brand,Metric,Weekly Target\n,CCIS - Instagram,Impressions,5k");
   const rows = addAccountBranches(sheet, [
@@ -407,6 +461,39 @@ test("addAccountBranches puts accounts added in Admin on the report, without tar
   });
   assert.ok(report.length >= 3);
   assert.deepEqual([report[0].brandKey, report[0].targets.weekly, report[0].weekly.value], ["ig-only", "", null]);
+});
+
+test("an account ticked \"same as CCIS\" gets the CCIS Instagram targets, not the YouTube ones", () => {
+  const sheet = addPostingTargets(
+    parseTargetDashboardCsv(
+      ",Brand,Metric,Weekly Target,Monthly Target\n,CCIS - Instagram,Impressions,5k,20k\n,,Engagement,800,3000\n,CCIS - YouTube,Views,1500,6000"
+    )
+  );
+  const account = { id: "playbox", name: "Playbox Preschool", youtube: true, ccisInstagramTargets: true };
+  const added = addAccountBranches(sheet, [account]).slice(sheet.length);
+  assert.deepEqual(added.map((r) => [r.id, r.brandLabel, r.sectionTitle, r.weekly.display, r.monthly.display]), [
+    ["playbox__instagram__impressions", "Playbox Preschool", "Playbox Preschool - Instagram", "5k", "20k"],
+    ["playbox__instagram__engagement", "Playbox Preschool", "Playbox Preschool - Instagram", "800", "3000"],
+    ["playbox__instagram__posts", "Playbox Preschool", "Playbox Preschool - Instagram", "4", ""],
+    ["playbox__youtube__subscribers", "Playbox Preschool", "Playbox Preschool - YouTube", "", ""],
+    ["playbox__youtube__views", "Playbox Preschool", "Playbox Preschool - YouTube", "", ""],
+    ["playbox__youtube__likes", "Playbox Preschool", "Playbox Preschool - YouTube", "", ""],
+  ]);
+  // No CCIS rows in the sheet: the account still shows, without targets.
+  assert.deepEqual(addAccountBranches([], [{ ...account, youtube: false }]).map((r) => r.weekly.display), ["", "", ""]);
+});
+
+test("studioMismatch refuses a Studio login that belongs to another channel", () => {
+  const own = "UC" + "a".repeat(22);
+  const studio = { channelId: "UC" + "b".repeat(22), channelTitle: "Test channel" };
+  const check = (youtubeChannel, channelId, s = studio) => studioMismatch({ studio: s, youtubeChannel, channelId });
+  assert.equal(check("@school", own), 'YouTube Studio is connected to a different channel ("Test channel")');
+  assert.match(check(own, null), /different channel/);
+  assert.match(check("@school", null), /can't be checked/);
+  assert.equal(check("@school", studio.channelId), null);
+  // No channel set in Admin: the Studio login decides the channel. No login: nothing to refuse.
+  assert.equal(check("", own), null);
+  assert.equal(check("@school", own, null), null);
 });
 
 test("the sheet is read through the export endpoint, which keeps cells like 5k", () => {

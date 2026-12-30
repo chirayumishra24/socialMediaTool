@@ -52,13 +52,16 @@ export function isShareableWeek(startDate, now = new Date()) {
 function sharedPodcasts({ error, schools, rows, total, items, unreadable }) {
   if (error) return { error };
   const cell = (c) => c && { episodes: c.episodes, views: c.views, likes: c.likes, comments: c.comments, clips: c.clips };
+  const period = (t = {}) =>
+    Object.fromEntries(Object.entries(t).map(([metric, { target, difference, status }]) => [metric, { target, difference, status }]));
+  const targets = (r) => ({ weekly: period(r.targets?.weekly), monthly: period(r.targets?.monthly) });
   const item = ({ id, title, permalink, publishedAt, clip, school, views, likes, comments }) => ({
     id, title, permalink, publishedAt, clip, school, views, likes, comments,
   });
   return {
     schools: schools.map(({ key, label }) => ({ key, label })),
-    rows: rows.map((r) => ({ school: r.school, label: r.label, weekly: cell(r.weekly), monthly: cell(r.monthly) })),
-    total: { weekly: cell(total.weekly), monthly: cell(total.monthly) },
+    rows: rows.map((r) => ({ school: r.school, label: r.label, weekly: cell(r.weekly), monthly: cell(r.monthly), targets: targets(r) })),
+    total: { weekly: cell(total.weekly), monthly: cell(total.monthly), targets: targets(total) },
     items: { weekly: items.weekly.map(item), monthly: items.monthly.map(item) },
     unreadable: [...unreadable],
   };

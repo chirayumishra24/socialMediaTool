@@ -182,6 +182,7 @@ export function normalizeAccountEntry(raw) {
     storagePrefix: String(raw.storagePrefix || builtin?.storagePrefix || id),
     brand: raw.brand || builtin?.brand || { audience: null, values: null, tone: null, avoidWords: null },
     metaEnvPrefix: raw.metaEnvPrefix || builtin?.metaEnvPrefix || null,
+    ccisInstagramTargets: Boolean(raw.ccisInstagramTargets),
     metaAppId: raw.metaAppId || "",
     hasMetaAppSecret: Boolean(raw.hasMetaAppSecret || raw.metaAppSecret),
     builtin: Boolean(builtin),

@@ -80,6 +80,7 @@ export async function POST(req) {
       defaultUsername,
       youtubeChannel,
       brand,
+      ccisInstagramTargets,
       metaAppId,
       metaAppSecret,
       accessToken,
@@ -99,6 +100,7 @@ export async function POST(req) {
       defaultUsername,
       youtubeChannel,
       brand,
+      ccisInstagramTargets,
       metaAppId,
       metaAppSecret,
     });

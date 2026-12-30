@@ -8,13 +8,15 @@
  *   - numbers exclude boosted posts (paid delivery, and the boosted post's own
  *     organic numbers for those dates); what was left out is shown apart;
  *   - unfollowers are reported beside follower growth;
- *   - engagement is also split into likes, comments, saves and shares;
+ *   - engagement counts only the posts published in the period, as in the post
+ *     list: no stories and no older posts. It is also split into likes,
+ *     comments, saves and shares;
  *   - each block also counts the posts published, by format.
  *
  * Nothing is estimated: a value that could not be measured is null with a
  * reason, never 0.
  */
-import { evaluateTargetProgress } from "./targets-sheet.js";
+import { evaluateTargetProgress, parseTargetValue } from "./targets-sheet.js";
 import { formatDay, formatWeekLabel, getPresetWeek, getWeekBoundsForDate, isIsoDate, toIsoDate } from "./week-filter.js";
 
 const DAY_MS = 86400 * 1000;
@@ -132,6 +134,21 @@ export function splitFollowFlow(payload) {
   const of = (name) =>
     results.filter((r) => (r.dimension_values || []).includes(name)).reduce((acc, r) => acc + (num(r.value) ?? 0), 0);
   return { followed: of("FOLLOWER"), unfollowed: of("NON_FOLLOWER") };
+}
+
+// ─── YouTube ─────────────────────────────────────────────────────────────────
+
+/**
+ * Why the Studio login can't be used for an account whose channel is set in
+ * Admin, or null when it can: the login may belong to another channel, and its
+ * numbers must never stand in for this one's.
+ */
+export function studioMismatch({ studio, youtubeChannel, channelId }) {
+  if (!studio?.channelId || !youtubeChannel) return null;
+  const expected = channelId || (/^UC[\w-]{22}$/.test(youtubeChannel) ? youtubeChannel : null);
+  if (!expected) return "The channel couldn't be read, so its YouTube Studio login can't be checked";
+  if (expected === studio.channelId) return null;
+  return `YouTube Studio is connected to a different channel${studio.channelTitle ? ` ("${studio.channelTitle}")` : ""}`;
 }
 
 // ─── Boosted posts ───────────────────────────────────────────────────────────
@@ -273,13 +290,19 @@ export function itemsIn(items, window, dateOf) {
   });
 }
 
+/** Whether a list cut at `limit` items still covers the window's first day. */
+export function reachesBack(items, window, dateOf, limit) {
+  if (items.length < limit) return true;
+  const oldest = items.map((i) => (dateOf(i) ? toIsoDate(dateOf(i)) : null)).filter(Boolean).sort()[0];
+  return oldest < window.startDate;
+}
+
 /**
  * Posts per format. Null counts when the list may not reach back to the
  * window's first day (it was cut at `limit` items).
  */
 export function countFormats(items, window, { formats, formatOf, dateOf, limit }) {
-  const oldest = items.map((i) => (dateOf(i) ? toIsoDate(dateOf(i)) : null)).filter(Boolean).sort()[0];
-  if (items.length >= limit && !(oldest < window.startDate)) return Object.fromEntries(formats.map((f) => [f, null]));
+  if (!reachesBack(items, window, dateOf, limit)) return Object.fromEntries(formats.map((f) => [f, null]));
   const inside = itemsIn(items, window, dateOf);
   return Object.fromEntries(formats.map((f) => [f, inside.filter((i) => formatOf(i) === f).length]));
 }
@@ -288,6 +311,23 @@ export const POST_COLUMNS = {
   instagram: ["views", "likes", "comments", "saves", "shares"],
   youtube: ["views", "likes", "comments"],
 };
+
+/**
+ * Engagement of these posts together, boosted ones left out. A sum is null when
+ * Meta gave no number for one of the posts: part of the posts isn't the total.
+ */
+export function sumPostEngagement(items) {
+  const counted = items.filter((i) => !i.boosted);
+  const sum = (key) => (counted.every((i) => num(i[key]) != null) ? counted.reduce((a, i) => a + i[key], 0) : null);
+  return {
+    boosted: items.length - counted.length,
+    interactions: sum("interactions"),
+    likes: sum("likes"),
+    comments: sum("comments"),
+    saves: sum("saves"),
+    shares_reposts: sum("shares"),
+  };
+}
 
 /** Average per post of each column; boosted posts are left out, as weekly. */
 export function averagePerPost(items, platform) {
@@ -372,6 +412,14 @@ const DEFAULT_METRICS = {
   youtube: [["subscribers", "Subscribers"], ["views", "Views"], ["likes", "Likes"]],
 };
 
+// How much each branch should publish a week, until the tab has a Posts or Videos row for it.
+const POSTING_ROWS = { instagram: ["posts", "Posts"], youtube: ["videos", "Videos"] };
+const WEEKLY_POSTING_TARGETS = {
+  ccis: { instagram: "4", youtube: "3" },
+  skillizee: { instagram: "3", youtube: "3" },
+  "lata-maam": { instagram: "2", youtube: "1" },
+};
+
 const sectionTitleOf = (brandLabel, platform) => `${brandLabel} - ${platform === "youtube" ? "YouTube" : "Instagram"}`;
 
 /** Rows without targets for one branch and platform. */
@@ -382,19 +430,44 @@ function targetlessRows({ brandKey, brandLabel }, platform) {
   }));
 }
 
+/** One branch and platform with the targets of another branch, or without targets when that one has no rows. */
+function rowsWithTargetsOf(targetsFrom, branch, platform, sheetRows) {
+  const copied = sheetRows.filter((r) => r.brandKey === targetsFrom && r.platform === platform);
+  if (!copied.length) return targetlessRows(branch, platform);
+  return copied.map((r) => ({
+    ...r, ...branch, id: `${branch.brandKey}__${platform}__${r.metricKey}`, sectionTitle: sectionTitleOf(branch.brandLabel, platform),
+  }));
+}
+
+/** Adds the weekly posting target to each block of the sheet that has no row for it. */
+export function addPostingTargets(sheetRows) {
+  const added = Object.entries(WEEKLY_POSTING_TARGETS).flatMap(([brandKey, targets]) =>
+    Object.entries(targets).flatMap(([platform, target]) => {
+      const block = sheetRows.filter((r) => r.brandKey === brandKey && r.platform === platform);
+      const [metricKey, metricLabel] = POSTING_ROWS[platform];
+      if (!block.length || block.some((r) => r.metricKey === metricKey)) return [];
+      return [{ ...addedRow(block[0], metricKey, metricLabel), weekly: parseTargetValue(target) }];
+    })
+  );
+  return [...sheetRows, ...added];
+}
+
 /**
- * Rows without targets for accounts added in Admin that no sheet branch covers:
- * Instagram always, YouTube when the account has a channel.
- * @param {{ id: string, name: string, youtube: boolean }[]} accounts
+ * Rows for accounts added in Admin that no sheet branch covers: Instagram
+ * always, YouTube when the account has a channel. Without targets, except
+ * Instagram when Admin ticks "same as CCIS".
+ * @param {{ id: string, name: string, youtube: boolean, ccisInstagramTargets?: boolean }[]} accounts
  */
 export function addAccountBranches(rows, accounts) {
   return [
     ...rows,
-    ...accounts.flatMap((a) =>
-      (a.youtube ? ["instagram", "youtube"] : ["instagram"]).flatMap((platform) =>
-        targetlessRows({ brandKey: a.id, brandLabel: a.name }, platform)
-      )
-    ),
+    ...accounts.flatMap((a) => {
+      const branch = { brandKey: a.id, brandLabel: a.name };
+      return [
+        ...(a.ccisInstagramTargets ? rowsWithTargetsOf("ccis", branch, "instagram", rows) : targetlessRows(branch, "instagram")),
+        ...(a.youtube ? targetlessRows(branch, "youtube") : []),
+      ];
+    }),
   ];
 }
 
@@ -405,13 +478,8 @@ export function addAccountBranches(rows, accounts) {
 export function addMissingBranches(sheetRows) {
   const added = BRANCHES_WITHOUT_TARGETS.flatMap(({ targetsFrom, ...b }) =>
     Object.keys(DEFAULT_METRICS).flatMap((platform) => {
-      const has = (brandKey) => sheetRows.filter((r) => r.brandKey === brandKey && r.platform === platform);
-      if (has(b.brandKey).length) return [];
-      const copied = has(targetsFrom);
-      if (!copied.length) return targetlessRows(b, platform);
-      return copied.map((r) => ({
-        ...r, ...b, id: `${b.brandKey}__${platform}__${r.metricKey}`, sectionTitle: sectionTitleOf(b.brandLabel, platform),
-      }));
+      if (sheetRows.some((r) => r.brandKey === b.brandKey && r.platform === platform)) return [];
+      return rowsWithTargetsOf(targetsFrom, b, platform, sheetRows);
     })
   );
   return [...sheetRows, ...added];
@@ -433,47 +501,45 @@ function igMissing(ig) {
   return null;
 }
 
-/** Shares plus reposts; shares alone when Meta returned no reposts. */
-function sharesAndReposts(w) {
-  const shares = w?.shares;
-  const reposts = w?.reposts;
-  if (num(shares?.total) == null || num(reposts?.total) == null) return shares;
-  return { total: shares.total + reposts.total, paid: shares.paid == null || reposts.paid == null ? null : shares.paid + reposts.paid };
-}
-
 const monthlyCell = ({ value, notes }) => ({ value, display: value, notes: notes.map((n) => `Monthly: ${n}`) });
 
-function engagementPartCells(key, ig) {
+/**
+ * Engagement (or one of its parts) on the posts published in the window, as
+ * sumPostEngagement added it up. What boosts brought is Meta's account number.
+ */
+function engagementCells(key, ig) {
   const missing = igMissing(ig);
   if (missing) return missing;
-  const pick = (w) => (key === "shares_reposts" ? sharesAndReposts(w) : w?.[key]);
-  const weekly = excludeBoosted(pick(ig.parts?.week), ig.weekBoosts, key === "shares_reposts" ? "shares" : key);
-  const notes = weekly.value == null ? [ig.parts?.reason || "Meta returned no data"] : weekly.notes;
-  if (key === "shares_reposts" && weekly.value != null) {
-    if (num(ig.parts?.week?.reposts?.total) == null) notes.push("Meta returned no reposts, so this counts shares only");
-    else if (ig.weekBoosts.length && ig.parts.week.reposts.total > 0) notes.push("Unpaid reposts of boosted posts can't be told apart, so they stay in");
-  }
-  const monthly = excludeBoosted(pick(ig.parts?.month), ig.monthBoosts, key === "shares_reposts" ? "shares" : key);
+  const { week, month, reason, monthNote } = ig.engagement || {};
+  const value = (w) => num(w?.[key]);
+  const leftOut = week?.boosted ? [`${week.boosted} boosted post${week.boosted === 1 ? "" : "s"} left out`] : [];
+  const paid = (period, boosts) =>
+    excludeBoosted(key === "interactions" ? ig.interactions?.[period] : ig.parts?.[period]?.[key === "shares_reposts" ? "shares" : key], boosts, key === "shares_reposts" ? "shares" : key).removed;
   return {
-    weekly: { value: weekly.value, display: weekly.value, notes },
-    monthly: monthlyCell(monthly),
-    removed: weekly.removed,
-    removedMonth: monthly.removed,
-    source: "Meta account totals",
+    weekly: { value: value(week), display: value(week), notes: value(week) == null ? [reason || "Meta didn't return this for every post"] : leftOut },
+    monthly: { value: value(month), display: value(month), notes: [] },
+    notes: value(month) == null && value(week) != null ? [month ? "Monthly: Meta didn't return this for every post" : monthNote] : [],
+    removed: paid("week", ig.weekBoosts),
+    removedMonth: paid("month", ig.monthBoosts),
+    source: "Posts published in the period, without stories",
   };
 }
 
-/** Posts published, from the platform's own list of posts. */
-function contentCells(format, content, missing) {
+/** Posts published in these formats together, from the platform's own list of posts. */
+function contentCells(formats, content, missing) {
   if (missing) return missing;
+  const count = (counts) => {
+    const each = formats.map((f) => num(counts?.[f]));
+    return each.includes(null) ? null : each.reduce((a, b) => a + b, 0);
+  };
   const cell = (counts, reason) => {
-    const value = num(counts?.[format]);
+    const value = count(counts);
     return { value, display: value, notes: value == null ? [reason] : [] };
   };
   return {
     weekly: cell(content?.week, content?.reason || "The list of posts couldn't be read"),
     monthly: cell(content?.month, ""),
-    notes: content?.month && num(content.month[format]) == null ? [content.monthNote] : [],
+    notes: content?.month && count(content.month) == null ? [content.monthNote] : [],
   };
 }
 
@@ -493,7 +559,8 @@ function instagramCells(row, ig) {
       extraNotes: ig.flow.week.unfollowed == null ? [ig.flow.reason || "Meta returned no unfollow data"] : [],
     };
   }
-  const key = row.metricKey === "impressions" ? "views" : row.metricKey === "engagement" ? "interactions" : null;
+  if (row.metricKey === "engagement") return engagementCells("interactions", ig);
+  const key = row.metricKey === "impressions" ? "views" : null;
   if (!key) return { weekly: none("This metric isn't mapped to Instagram data"), monthly: none("") };
 
   const weekly = excludeBoosted(ig[key].week, ig.weekBoosts, key);
@@ -507,7 +574,7 @@ function instagramCells(row, ig) {
     monthly: monthlyCell(monthly),
     removed: weekly.removed,
     removedMonth: monthly.removed,
-    source: key === "views" ? "Meta account views" : "Meta account interactions",
+    source: "Meta account views",
   };
 }
 
@@ -617,17 +684,22 @@ export function buildTargetReport({ sheetRows, brands }) {
     const { ig, yt } = brands[block[0].brandKey];
     const platform = block[0].platform;
     const parts = () =>
-      ENGAGEMENT_PARTS.map(([key, label]) => toReportRow(addedRow(block[0], key, label, true), engagementPartCells(key, ig)));
+      ENGAGEMENT_PARTS.map(([key, label]) => toReportRow(addedRow(block[0], key, label, true), engagementCells(key, ig)));
+    const missing = platform === "youtube" ? (yt ? null : igMissing(null)) : igMissing(ig);
+    const content = platform === "youtube" ? yt?.content : ig?.content;
+    const contentRows = CONTENT_ROWS[platform] || [];
     const out = [];
     for (const row of block) {
+      if (row.metricKey === POSTING_ROWS[platform]?.[0]) {
+        out.push(toReportRow(row, contentCells(contentRows.map(([, , format]) => format), content, missing)));
+        continue;
+      }
       out.push(toReportRow(row, platform === "youtube" ? youtubeCells(row, yt) : instagramCells(row, ig)));
       if (platform === "instagram" && row.metricKey === "engagement") out.push(...parts());
     }
     if (platform === "instagram" && !block.some((r) => r.metricKey === "engagement")) out.push(...parts());
-    const missing = platform === "youtube" ? (yt ? null : igMissing(null)) : igMissing(ig);
-    const content = platform === "youtube" ? yt?.content : ig?.content;
-    for (const [key, label, format] of CONTENT_ROWS[platform] || []) {
-      out.push(toReportRow(addedRow(block[0], key, label), contentCells(format, content, missing)));
+    for (const [key, label, format] of contentRows) {
+      out.push(toReportRow(addedRow(block[0], key, label), contentCells([format], content, missing)));
     }
     return out;
   });

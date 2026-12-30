@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { safeEqual } from "@/lib/auth/core";
 import { describeBoost, describeBoostedTotals, resolveReportWindows } from "@/lib/target-report";
 import { loadTargetReport } from "@/lib/meta/target-report-data";
+import { loadPodcastSheetRows } from "@/lib/podcast-data";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -28,12 +29,14 @@ export async function GET(req) {
   }
 
   try {
-    const report = await loadTargetReport(windows, { force: searchParams.get("refresh") === "true", withAccounts: false });
+    const force = searchParams.get("refresh") === "true";
+    const report = await loadTargetReport(windows, { force, withAccounts: false });
+    const podcastRows = await loadPodcastSheetRows(windows, { force });
     return NextResponse.json({
       ok: true,
       week: report.week,
       month: report.month,
-      rows: report.rows.filter((r) => !r.extra).map((r) => ({
+      rows: [...report.rows.filter((r) => !r.extra).map((r) => ({
         brand: r.sheetBrand,
         metric: r.metricLabel,
         weekly: r.weekly.display,
@@ -49,7 +52,7 @@ export async function GET(req) {
                 ...report.boosts.filter((b) => b.brandKey === r.brandKey).map(describeBoost),
               ].join("\n")
             : "",
-      })),
+      })), ...podcastRows],
     });
   } catch (error) {
     console.error("[Target Report Cron] Error:", error);

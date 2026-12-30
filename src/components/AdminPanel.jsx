@@ -67,6 +67,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
   const [accColor, setAccColor] = useState("indigo");
   const [accUsername, setAccUsername] = useState("");
   const [accYoutube, setAccYoutube] = useState("");
+  const [accCcisTargets, setAccCcisTargets] = useState(false);
   const [accMetaAppId, setAccMetaAppId] = useState("");
   const [accMetaAppSecret, setAccMetaAppSecret] = useState("");
   const [accAccessToken, setAccAccessToken] = useState("");
@@ -194,6 +195,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
     setAccColor("indigo");
     setAccUsername("");
     setAccYoutube("");
+    setAccCcisTargets(false);
     setAccMetaAppId("");
     setAccMetaAppSecret("");
     setAccAccessToken("");
@@ -210,6 +212,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
     setAccColor(acc.accentColor || "indigo");
     setAccUsername(acc.defaultUsername || acc.metaStatus?.igUsername || "");
     setAccYoutube(acc.youtubeChannel || "");
+    setAccCcisTargets(Boolean(acc.ccisInstagramTargets));
     setAccMetaAppId(acc.metaAppId || "");
     setAccMetaAppSecret("");
     setAccAccessToken("");
@@ -237,6 +240,7 @@ export default function AdminPanel({ defaultSection = "users" }) {
         accentColor: accColor,
         defaultUsername: accUsername.trim(),
         youtubeChannel: accYoutube.trim(),
+        ccisInstagramTargets: accCcisTargets,
       };
       if (accMetaAppId.trim()) payload.metaAppId = accMetaAppId.trim();
       if (accMetaAppSecret.trim()) payload.metaAppSecret = accMetaAppSecret.trim();
@@ -842,6 +846,19 @@ export default function AdminPanel({ defaultSection = "users" }) {
                 />
               </div>
             </div>
+
+            <label className="flex items-start gap-3 p-3 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={accCcisTargets}
+                onChange={(e) => setAccCcisTargets(e.target.checked)}
+                className="mt-0.5 w-4.5 h-4.5 shrink-0 text-[#0F2942] bg-slate-100 border-slate-300 rounded focus:ring-[#0F2942] cursor-pointer"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-xs font-bold text-slate-700">Instagram targets same as CCIS</span>
+                <span className="block text-[11px] font-medium text-slate-500">For accounts without their own targets in the sheet. Used on the weekly target report.</span>
+              </span>
+            </label>
 
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Theme Accent Color</label>

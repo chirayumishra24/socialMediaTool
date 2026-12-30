@@ -3,19 +3,13 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
 import PodcastReport from "@/components/PodcastReport";
+import { STATUS_CELL, STATUS_WORD, show, signed } from "@/components/report-status";
 import { PODCASTS_KEY } from "@/lib/report-access";
 import { formatTarget, layoutBlock, parseSavedFilters } from "@/lib/target-report-view";
 import { getPresetWeek, shiftWeekBounds } from "@/lib/week-filter";
 
 const PLATFORM_LABELS = { instagram: "Instagram", youtube: "YouTube" };
-// Green, amber and red are kept for results; nothing else in the table uses them.
-const STATUS_CELL = {
-  achieved: "bg-emerald-100 text-emerald-900",
-  "on-track": "bg-amber-100 text-amber-900",
-  behind: "bg-rose-100 text-rose-900",
-};
 const STATUS_TEXT = { achieved: "text-emerald-700", "on-track": "text-amber-700", behind: "text-rose-700" };
-const STATUS_WORD = { achieved: "Met", "on-track": "Close", behind: "Below" };
 
 const STATUS_KEY = [
   { status: "achieved", label: "Target met" },
@@ -24,14 +18,12 @@ const STATUS_KEY = [
 ];
 const FORMAT_LABELS = { reel: "Reel", carousel: "Carousel", static: "Static", long: "Long video", short: "Short" };
 const POST_COLUMNS = {
-  instagram: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["saves", "Saves"], ["shares", "Shares"]],
+  instagram: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["saves", "Saves"], ["shares", "Shares & reposts"]],
   youtube: [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"]],
 };
 
-const show = (v) => (typeof v === "number" ? v.toLocaleString("en-IN") : v);
 const metricLabel = (row) =>
   row.metricLabel.replace(/^followers\s+growth$/i, "Followers Growth").replace(/^impressions?$/i, "Views");
-const signed = (n) => (n > 0 ? `+${show(n)}` : n < 0 ? `−${show(-n)}` : "0");
 const postDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Fixed shares of the width, so the table always fits and text wraps instead.
@@ -704,6 +696,7 @@ export default function TargetReport({ endpoint, canRefresh = false, canEditPodc
             <p className="max-w-3xl text-sm text-slate-700">
               {!report.week.complete && "This week isn't over yet. "}
               {hasTables && "Boosted views and likes aren't counted; they are in the Boosted post column. "}
+              {hasTables && "Instagram engagement counts only the posts published in that week or month, without stories. "}
               Monthly is the last full calendar month.
             </p>
             {hasTables && (
@@ -719,7 +712,14 @@ export default function TargetReport({ endpoint, canRefresh = false, canEditPodc
             <p className="text-sm text-slate-600">Tick at least one branch and one platform to see numbers.</p>
           )}
           {podcasts && (
-            <PodcastReport podcasts={podcasts} week={report.week} month={report.month} canEdit={canEditPodcasts} onSaved={() => load({})} />
+            <PodcastReport
+              podcasts={podcasts}
+              week={report.week}
+              month={report.month}
+              belowOnly={belowOnly && hasTables}
+              canEdit={canEditPodcasts}
+              onSaved={() => load({})}
+            />
           )}
           <p className="text-sm text-slate-600">Data loaded {new Date(report.fetchedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.</p>
         </div>

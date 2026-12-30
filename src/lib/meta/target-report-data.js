@@ -21,6 +21,7 @@ import {
   addAccountBranches,
   addDays,
   addMissingBranches,
+  addPostingTargets,
   adToBoost,
   averagePerPost,
   boostDates,
@@ -35,10 +36,13 @@ import {
   itemsIn,
   mergeBoosts,
   organicInWindow,
+  reachesBack,
   splitFollowFlow,
   splitPaid,
   splitPaidByMetric,
   splitRange,
+  studioMismatch,
+  sumPostEngagement,
 } from "../target-report";
 
 const DAY_MS = 86400 * 1000;
@@ -94,14 +98,20 @@ async function fetchBoostAds(posts, accountId, now) {
   }
 }
 
+const POST_METRICS = "views,saved,shares,reposts,total_interactions";
+const readInsights = (res) =>
+  Object.fromEntries((res?.data || []).map((e) => [e.name, num(e.values?.[0]?.value ?? e.total_value?.value)]));
+
 /** One post's lifetime numbers so far; null where Meta gave none. */
 async function fetchPostNumbers(post, accountId) {
-  const raw = await graphRequest(`/${post.id}/insights`, { metric: "views,saved,shares,total_interactions" }, accountId)
-    .then((res) =>
-      Object.fromEntries((res?.data || []).map((e) => [e.name, num(e.values?.[0]?.value ?? e.total_value?.value)]))
-    )
+  const raw = await graphRequest(`/${post.id}/insights`, { metric: POST_METRICS }, accountId)
+    .then(readInsights)
     .catch(() => fetchDeepPostInsights(post.id, post.media_type, post.media_product_type, accountId))
     .catch(() => ({}));
+  return postNumbers(post, raw);
+}
+
+function postNumbers(post, raw) {
   return {
     views: num(raw.views),
     interactions: num(raw.total_interactions),
@@ -109,7 +119,29 @@ async function fetchPostNumbers(post, accountId) {
     comments: num(post.comments_count),
     saves: num(raw.saved),
     shares: num(raw.shares),
+    reposts: num(raw.reposts),
   };
+}
+
+/**
+ * The numbers of each of `posts`, by id. One call covers every post since
+ * `from`; a post it left out is asked for on its own.
+ */
+async function fetchPostsNumbers(igId, posts, from, accountId) {
+  const listed = await graphRequest(
+    `/${igId}/media`,
+    { fields: `id,insights.metric(${POST_METRICS})`, since: seconds(from), limit: MEDIA_LIMIT },
+    accountId
+  ).catch(() => null);
+  const insights = new Map((listed?.data || []).filter((p) => p.insights?.data?.length).map((p) => [String(p.id), readInsights(p.insights)]));
+  return new Map(
+    await Promise.all(
+      posts.map(async (p) => {
+        const raw = insights.get(String(p.id));
+        return [String(p.id), raw ? postNumbers(p, raw) : await fetchPostNumbers(p, accountId)];
+      })
+    )
+  );
 }
 
 async function fetchInstagramData(accountId, { week, month }, now) {
@@ -163,7 +195,7 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       })
     ).then(splitPaidByMetric);
 
-  const [viewsWeek, viewsMonth, interactionsWeek, interactionsMonth, flowWeek, flowMonth, partsWeek, partsMonth, repostsWeek, repostsMonth] =
+  const [viewsWeek, viewsMonth, interactionsWeek, interactionsMonth, flowWeek, flowMonth, partsWeek, partsMonth] =
     await Promise.all([
       split("views", "views", week),
       split("views", "views", month),
@@ -173,8 +205,6 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       flow(month),
       parts(week),
       parts(month),
-      split("reposts", "reposts", week),
-      split("reposts", "reposts", month),
     ]);
 
   const historyDays = Math.round((Date.parse(today) - Date.parse(month.startDate)) / DAY_MS) + 2;
@@ -213,29 +243,34 @@ async function fetchInstagramData(accountId, { week, month }, now) {
   // Post numbers are lifetime, so a boost at any time is in them.
   const boostedIds = new Set(boosts.map((b) => b.mediaId).filter(Boolean));
 
-  // The week's posts with their numbers so far, for the post list.
+  // Each period's posts with their numbers so far: engagement, and the post list.
+  const published = (w) => itemsIn(posts, w, (p) => p.timestamp).filter(instagramFormat);
+  const periodPosts = [...new Map([...published(week), ...published(month)].map((p) => [p.id, p])).values()];
+  const numbers = periodPosts.length ? await fetchPostsNumbers(igId, periodPosts, month.startDate, accountId) : new Map();
+  const withNumbers = (p) => {
+    const n = numbers.get(String(p.id));
+    // Meta's engagement total counts a repost beside a share, so they go together.
+    return { boosted: boostedIds.has(String(p.id)), ...n, shares: n.shares == null || n.reposts == null ? null : n.shares + n.reposts };
+  };
   const weekPosts = media
-    ? await Promise.all(
-        itemsIn(posts, week, (p) => p.timestamp)
-          .filter(instagramFormat)
-          .map(async (p) => ({
-            id: String(p.id),
-            title: String(p.caption || "").split("\n")[0].trim().slice(0, 80),
-            permalink: p.permalink || "",
-            publishedAt: p.timestamp,
-            format: instagramFormat(p),
-            boosted: boostedIds.has(String(p.id)),
-            ...(await fetchPostNumbers(p, accountId)),
-          }))
-      )
+    ? published(week).map((p) => ({
+        id: String(p.id),
+        title: String(p.caption || "").split("\n")[0].trim().slice(0, 80),
+        permalink: p.permalink || "",
+        publishedAt: p.timestamp,
+        format: instagramFormat(p),
+        ...withNumbers(p),
+      }))
     : null;
+  const engagement = (w) =>
+    media && reachesBack(posts, w, (p) => p.timestamp, MEDIA_LIMIT) ? sumPostEngagement(published(w).map(withNumbers)) : null;
 
   const useLive = today <= addDays(week.endDate, 1);
   for (const boost of monthBoosts) {
     let live = null;
     if (useLive && boost.mediaId) {
       const post = posts.find((p) => String(p.id) === boost.mediaId);
-      live = weekPosts?.find((p) => p.id === boost.mediaId) || (post ? await fetchPostNumbers(post, accountId) : null);
+      live = numbers.get(boost.mediaId) || (post ? await fetchPostNumbers(post, accountId) : null);
     }
     if (weekBoosts.includes(boost)) {
       boost.inWeek = true;
@@ -272,10 +307,11 @@ async function fetchInstagramData(accountId, { week, month }, now) {
       views: { week: viewsWeek, month: viewsMonth, reason: errors.views || null },
       interactions: { week: interactionsWeek, month: interactionsMonth, reason: errors.interactions || null },
       parts: {
-        week: { ...partsWeek, reposts: repostsWeek },
-        month: { ...partsMonth, reposts: repostsMonth },
+        week: partsWeek,
+        month: partsMonth,
         reason: errors.parts || null,
       },
+      engagement: { week: engagement(week), month: engagement(month), reason: errors.media || null, monthNote: COVERAGE_NOTE },
       content: { week: count(week), month: count(month), reason: errors.media || null, monthNote: COVERAGE_NOTE },
       weekBoosts,
       monthBoosts: monthBoosts.map((b) => ({ organic: b.organicMonth })),
@@ -283,8 +319,7 @@ async function fetchInstagramData(accountId, { week, month }, now) {
     boosts,
     posts: weekPosts && { platform: "instagram", items: weekPosts, average: averagePerPost(weekPosts, "instagram") },
     warnings,
-    // Many accounts can't be asked for reposts; that alone isn't a failure.
-    partial: Object.keys(errors).some((k) => k !== "reposts"),
+    partial: Object.keys(errors).length > 0,
   };
 }
 
@@ -322,18 +357,24 @@ async function fetchYouTubeUploads(account, { week, month }) {
     comments: num(v.comments),
   }));
   return {
+    channelId: analytics.channel?.id || null,
     content: { week: count(week), month: count(month), reason: null, monthNote: COVERAGE_NOTE },
     posts: { platform: "youtube", items, average: averagePerPost(items, "youtube") },
   };
 }
 
-async function fetchYouTubeData(accountId, { week, month }, now) {
+async function fetchYouTubeData(account, { week, month }, now, uploadsTask) {
+  const accountId = account.id;
+  const [studio, uploads] = account.youtubeChannel
+    ? await Promise.all([getYouTubeTokenData(accountId).catch(() => null), uploadsTask])
+    : [];
+  const mismatch = studioMismatch({ studio, youtubeChannel: account.youtubeChannel, channelId: uploads?.channelId });
   const load = (w) =>
     fetchYouTubeAnalyticsV2(accountId, { startDate: w.startDate, endDate: w.endDate }).catch((err) => ({
       connected: true,
       error: err.message,
     }));
-  const [w, m] = await Promise.all([load(week), load(month)]);
+  const [w, m] = mismatch ? [{ connected: false }] : await Promise.all([load(week), load(month)]);
 
   if (w.connected) {
     const shape = (r) => {
@@ -354,7 +395,7 @@ async function fetchYouTubeData(accountId, { week, month }, now) {
     };
   }
 
-  // Without Studio access only the public totals are known, from daily saves.
+  // Without this channel's Studio only the public totals are known, from daily saves.
   const days = Math.round((now.getTime() - Date.parse(month.startDate)) / DAY_MS) + 2;
   const history = await getDailyHistory("youtube", accountId, days).catch(() => []);
   const shape = (win) => ({
@@ -368,11 +409,12 @@ async function fetchYouTubeData(accountId, { week, month }, now) {
     yt: {
       week: shape(week),
       month: shape(month),
-      reason: "YouTube Studio isn't connected for this account",
+      reason: mismatch || "YouTube Studio isn't connected for this account",
       source: "Daily channel totals",
-      note: "From public channel totals; promoted views can't be separated",
+      note: `${mismatch ? `${mismatch}. ` : ""}From public channel totals; promoted views can't be separated`,
     },
-    partial: false,
+    // Unchecked because the channel couldn't be read: worth another try soon.
+    partial: Boolean(mismatch && !uploads?.channelId),
   };
 }
 
@@ -380,8 +422,9 @@ const inFlight = new Map();
 
 async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   const accountId = account.id;
-  // v3: the month became a calendar month, which can change within a week.
-  const key = `target_report_v3_${windows.week.startDate}_${windows.month.startDate}`;
+  // v4: engagement comes from the period's posts. The month is in the key
+  // because it can change within a week.
+  const key = `target_report_v4_${windows.week.startDate}_${windows.month.startDate}`;
   if (!force) {
     const hit = await getCachedMetaResponse(accountId, key, { ttlMs: maxAgeMs });
     if (hit?.data && (!hit.data.partial || Date.now() - Date.parse(hit.fetchedAt) < PARTIAL_TTL_MS)) return hit.data;
@@ -390,10 +433,11 @@ async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
   if (inFlight.has(flightKey)) return inFlight.get(flightKey);
 
   const task = (async () => {
+    const uploadsTask = fetchYouTubeUploads(account, windows);
     const [meta, youtube, uploads] = await Promise.all([
       fetchInstagramData(accountId, windows, now),
-      fetchYouTubeData(accountId, windows, now),
-      fetchYouTubeUploads(account, windows),
+      fetchYouTubeData(account, windows, now, uploadsTask),
+      uploadsTask,
     ]);
     const data = {
       ig: meta.ig,
@@ -418,12 +462,17 @@ async function loadAccountData(account, windows, { force, maxAgeMs, now }) {
 async function loadReportRows(force, { withAccounts = true } = {}) {
   await ensureAccountsLoaded();
   const [sheet, accounts] = await Promise.all([loadTargetSheetCached(force), listPublicAccounts()]);
-  const rows = addMissingBranches(sheet.rows);
+  const rows = addMissingBranches(addPostingTargets(sheet.rows));
   if (!withAccounts) return rows;
   const covered = new Set(brandsOf(rows).map((b) => matchAccountForBrandKey(b.brandKey, accounts)?.id));
   const added = accounts
     .filter((a) => !covered.has(a.id))
-    .map((a) => ({ id: a.id, name: a.name || a.id, youtube: Boolean(String(a.youtubeChannel || "").trim()) }));
+    .map((a) => ({
+      id: a.id,
+      name: a.name || a.id,
+      youtube: Boolean(String(a.youtubeChannel || "").trim()),
+      ccisInstagramTargets: a.ccisInstagramTargets,
+    }));
   return addAccountBranches(rows, added);
 }
 

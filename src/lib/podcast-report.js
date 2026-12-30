@@ -1,8 +1,10 @@
 /**
  * Rules for the Podcasts section of /report: which videos are podcasts, whether
- * one is an episode or a teaser, which school it belongs to, and the totals.
+ * one is an episode or a teaser, which school it belongs to, the totals, and
+ * how they compare with the targets in the Target Dashboard tab.
  */
-import { itemsIn } from "./target-report.js";
+import { itemsIn, targetDifference } from "./target-report.js";
+import { evaluateTargetProgress } from "./targets-sheet.js";
 import { toIsoDate } from "./week-filter.js";
 
 export const PODCAST_SCHOOLS = [
@@ -25,7 +27,9 @@ const SCHOOL_WORDS = {
   ccws: /\bccws\b|cambridge court world school/i,
   cchs: /\bcchs\b|cambridge court high school/i,
   playbox: /play\s?box|lil['’]?\s*minds/i,
+  ccis: /\bccis\b|cambridge court international school/i,
 };
+const TARGET_METRICS = [["episodes", /episode/i], ["views", /view/i], ["likes", /like/i], ["comments", /comment/i]];
 const CLIP_SECONDS = 60;
 const PROMO_SECONDS = 180; // the longest a YouTube Short can be
 const TEASER_DAYS = 21; // how far a teaser may be from its episode
@@ -92,12 +96,56 @@ function totals(items) {
 }
 
 /**
+ * What a podcast row of the sheet is about. `school` is "total" for a row like
+ * "Podcast - All"; null when the sheet names something we don't know.
+ */
+export function readPodcastTarget(row) {
+  const metric = TARGET_METRICS.find(([, pattern]) => pattern.test(row.metricLabel))?.[0] || null;
+  const left = row.sectionTitle.replace(/podcasts?|youtube|all|total|schools?/gi, "").replace(/[^\p{L}\p{N}]/gu, "");
+  const school = schoolIn(row.sectionTitle) || (left ? null : "total");
+  return school && metric ? { school, metric } : null;
+}
+
+const PERIOD_KEYS = ["weekly", "monthly"];
+
+/** Each row's results against its targets: { weekly: { views: { target, difference, status } }, monthly }. */
+function withTargets(row, school, targetRows) {
+  const targets = { weekly: {}, monthly: {} };
+  for (const t of targetRows) {
+    const about = readPodcastTarget(t);
+    if (about?.school !== school) continue;
+    for (const period of PERIOD_KEYS) {
+      if (!t[period].display) continue;
+      const value = row[period]?.[about.metric] ?? null;
+      targets[period][about.metric] = {
+        target: t[period].display,
+        difference: targetDifference(value, t[period]),
+        status: evaluateTargetProgress(value, t[period]).status,
+      };
+    }
+  }
+  return { ...row, targets };
+}
+
+/** The podcast rows as the sheet's script writes them back into the tab. */
+export function podcastSheetRows(report, targetRows) {
+  return targetRows.flatMap((t) => {
+    const about = readPodcastTarget(t);
+    if (!about) return [];
+    const row = about.school === "total" ? report.total : report.rows?.find((r) => r.school === about.school);
+    const value = (period) => row?.[period]?.[about.metric] ?? null;
+    return [{ brand: t.sectionTitle, metric: t.metricLabel, weekly: value("weekly"), monthly: value("monthly"), unfollowers: "", boosts: "", note: "" }];
+  });
+}
+
+/**
  * The section for one week and its month.
  * @param {{ channel: object, podcasts: object[]|null, since: string|null }[]} loaded
  *   `podcasts` is null when the channel couldn't be read; `since` is the oldest
  *   day read when the video list was cut short, else null.
+ * @param {object[]} [targetRows]  the sheet's podcast rows
  */
-export function buildPodcastReport(loaded, { week, month }) {
+export function buildPodcastReport(loaded, { week, month }, targetRows = []) {
   const all = loaded.flatMap((l) => l.podcasts || []);
   const covers = (l, window) => Boolean(l.podcasts) && (!l.since || l.since < window.startDate);
   const inside = (window) => itemsIn(all, window, (p) => p.publishedAt).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
@@ -121,9 +169,10 @@ export function buildPodcastReport(loaded, { week, month }) {
 
   return {
     schools: PODCAST_SCHOOLS,
-    rows,
-    total: { weekly: total("weekly"), monthly: total("monthly") },
+    rows: rows.map((r) => withTargets(r, r.school, targetRows)),
+    total: withTargets({ weekly: total("weekly"), monthly: total("monthly") }, "total", targetRows),
     items,
+    unknownTargets: [...new Set(targetRows.filter((t) => !readPodcastTarget(t)).map((t) => `${t.sectionTitle}: ${t.metricLabel}`))],
     unreadable: loaded.filter((l) => !l.podcasts).map((l) => l.channel.name),
   };
 }

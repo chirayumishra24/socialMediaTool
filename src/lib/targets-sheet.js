@@ -145,11 +145,13 @@ function normalizeMetricKey(metricCell, platform) {
     if (lower.includes("follower")) return "followers_growth";
     if (lower.includes("impression") || lower.includes("view") || lower.includes("reach")) return "impressions";
     if (lower.includes("engagement") || lower.includes("interaction")) return "engagement";
+    if (/\bposts?\b/.test(lower)) return "posts";
   }
   if (platform === "youtube") {
     if (lower.includes("sub")) return "subscribers";
     if (lower.includes("view")) return "views";
     if (lower.includes("like")) return "likes";
+    if (/\bvideos?\b/.test(lower)) return "videos";
   }
   return lower.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "metric";
 }
@@ -213,6 +215,8 @@ export function parseTargetDashboardCsv(csvText = "") {
       yearEnd,
       sheetReportedWeekly,
       sheetReportedMonthly,
+      // Podcast targets are for the Podcasts section, never for the school named beside them.
+      ...(/podcast/i.test(currentBrand.raw) && { podcast: true }),
     });
   }
 
@@ -271,6 +275,20 @@ export function matchAccountForBrandKey(brandKey, accounts) {
   );
 }
 
+// Agreed targets the tab hasn't caught up with: the old cell, then the target to use.
+// Any other value typed in the tab wins.
+const REVISED_TARGETS = {
+  ccis__instagram__engagement: { weekly: ["4k", "800"], monthly: ["15k", "3000"] },
+  "lata-maam__instagram__engagement": { weekly: ["2k", "500"], monthly: ["5k", "1250"] },
+};
+
+export function applyRevisedTargets(rows) {
+  return rows.map((row) => {
+    const revised = Object.entries(REVISED_TARGETS[row.id] || {}).filter(([period, [old]]) => row[period].display.toLowerCase() === old);
+    return revised.length ? { ...row, ...Object.fromEntries(revised.map(([period, [, target]]) => [period, parseTargetValue(target)])) } : row;
+  });
+}
+
 export async function fetchTargetSheetRows() {
   const url = getTargetSheetCsvUrl();
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
@@ -278,13 +296,18 @@ export async function fetchTargetSheetRows() {
     throw new Error(`Google Sheet fetch failed (${res.status}). Ensure the Target Dashboard tab is shared with view access.`);
   }
   const csv = await res.text();
-  return parseTargetDashboardCsv(csv);
+  return applyRevisedTargets(parseTargetDashboardCsv(csv));
 }
 
 const SHEET_CACHE_TTL_MS = 10 * 60 * 1000;
 const sheetMemCache =
   globalThis.__skzTargetSheetCache ||
   (globalThis.__skzTargetSheetCache = { rows: null, fetchedAt: null, fetchedAtMs: 0, inFlight: null });
+
+/** Podcast targets apart from the branches' own rows. */
+export function splitSheetRows(all) {
+  return { rows: all.filter((r) => !r.podcast), podcastRows: all.filter((r) => r.podcast) };
+}
 
 /** Sheet rows, cached in memory for 10 minutes. */
 export async function loadTargetSheetCached(forceRefresh) {
@@ -294,7 +317,7 @@ export async function loadTargetSheetCached(forceRefresh) {
     sheetMemCache.rows &&
     now - sheetMemCache.fetchedAtMs < SHEET_CACHE_TTL_MS
   ) {
-    return { rows: sheetMemCache.rows, fetchedAt: sheetMemCache.fetchedAt };
+    return { ...splitSheetRows(sheetMemCache.rows), fetchedAt: sheetMemCache.fetchedAt };
   }
   if (!forceRefresh && sheetMemCache.inFlight) {
     return sheetMemCache.inFlight;
@@ -305,7 +328,7 @@ export async function loadTargetSheetCached(forceRefresh) {
     sheetMemCache.rows = rows;
     sheetMemCache.fetchedAt = fetchedAt;
     sheetMemCache.fetchedAtMs = Date.now();
-    return { rows, fetchedAt };
+    return { ...splitSheetRows(rows), fetchedAt };
   })();
   try {
     return await sheetMemCache.inFlight;

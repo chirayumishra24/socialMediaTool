@@ -2,14 +2,30 @@
 
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { STATUS_CELL, STATUS_WORD, show, signed } from "@/components/report-status";
+import { formatTarget } from "@/lib/target-report-view";
 
 const COLUMNS = [["episodes", "Episodes"], ["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["clips", "Teasers"]];
 const PERIODS = [["weekly", "Weekly", "week"], ["monthly", "Monthly", "month"]];
 const LINE = "border-b border-slate-300";
 const THICK = "border-r-2 border-r-slate-700";
 
-const show = (n) => n.toLocaleString("en-IN");
 const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** What a number is measured against, under it; nothing without a target. */
+function Against({ target }) {
+  if (!target) return null;
+  return (
+    <>
+      <span className="block text-xs font-normal text-slate-600">Target {formatTarget(target.target)}</span>
+      {STATUS_WORD[target.status] && (
+        <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-bold ${STATUS_CELL[target.status]}`}>
+          {STATUS_WORD[target.status]}{target.difference ? ` ${signed(target.difference)}` : ""}
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Lets a report admin say which school an episode belongs to. */
 function SchoolPicker({ item, schools, onSaved }) {
@@ -86,8 +102,10 @@ function Episodes({ title, items, schools, canEdit, onSaved }) {
   );
 }
 
+const isBelow = (r) => PERIODS.some(([key]) => Object.values(r.targets[key]).some((t) => t.status === "behind"));
+
 /** Podcasts per school, apart from the target tables. */
-export default function PodcastReport({ podcasts, week, month, canEdit = false, onSaved }) {
+export default function PodcastReport({ podcasts, week, month, belowOnly = false, canEdit = false, onSaved }) {
   if (podcasts.error) {
     return (
       <section>
@@ -97,10 +115,13 @@ export default function PodcastReport({ podcasts, week, month, canEdit = false, 
     );
   }
   const dates = { week, month };
-  const rows = [...podcasts.rows, { school: "total", label: "All podcasts", ...podcasts.total }];
+  const all = [...podcasts.rows, { school: "total", label: "All podcasts", ...podcasts.total }];
+  const rows = belowOnly ? all.filter(isBelow) : all;
   const missing = <span className="text-xs font-normal text-slate-600">Not available</span>;
-  const number = "px-2 py-2.5 text-right tabular-nums";
+  const number = "px-2 py-2.5 text-right align-top tabular-nums";
   const strong = (r) => (r.school === "total" ? "bg-slate-100 font-bold text-slate-900" : "");
+
+  if (!rows.length) return <p className="text-sm text-slate-700">No podcast numbers are below target here.</p>;
 
   return (
     <section className="space-y-3">
@@ -133,11 +154,14 @@ export default function PodcastReport({ podcasts, week, month, canEdit = false, 
           <tbody className="[&>tr:last-child>*]:border-b-0">
             {rows.map((r) => (
               <tr key={r.school || "none"} className={strong(r)}>
-                <th scope="row" className={`${LINE} ${THICK} px-3 py-2.5 text-left font-semibold text-slate-900`}>{r.label}</th>
+                <th scope="row" className={`${LINE} ${THICK} px-3 py-2.5 text-left align-top font-semibold text-slate-900`}>{r.label}</th>
                 {PERIODS.map(([key], i) =>
                   r[key] ? (
                     COLUMNS.map(([field], j) => (
-                      <td key={`${key} ${field}`} className={`${LINE} ${number} ${!i && j === COLUMNS.length - 1 ? THICK : ""}`}>{show(r[key][field])}</td>
+                      <td key={`${key} ${field}`} className={`${LINE} ${number} ${!i && j === COLUMNS.length - 1 ? THICK : ""}`}>
+                        {show(r[key][field])}
+                        <Against target={r.targets[key][field]} />
+                      </td>
                     ))
                   ) : (
                     <td key={key} colSpan={COLUMNS.length} className={`${LINE} ${i ? "" : THICK} px-2 py-2.5 text-center`}>{missing}</td>
@@ -166,7 +190,10 @@ export default function PodcastReport({ podcasts, week, month, canEdit = false, 
                 {PERIODS.map(([key]) => (
                   <td key={key} className={`${LINE} px-2 py-2 text-right align-top text-xs font-normal tabular-nums`}>
                     {r[key] ? COLUMNS.map(([field, title]) => (
-                      <span key={field} className="block">{title} <b className="text-sm text-slate-900">{show(r[key][field])}</b></span>
+                      <span key={field} className="block py-0.5">
+                        {title} <b className="text-sm text-slate-900">{show(r[key][field])}</b>
+                        <Against target={r.targets[key][field]} />
+                      </span>
                     )) : missing}
                   </td>
                 ))}
@@ -186,6 +213,12 @@ export default function PodcastReport({ podcasts, week, month, canEdit = false, 
           />
         ))}
       </div>
+      {canEdit && podcasts.unknownTargets?.length > 0 && (
+        <p className="text-sm text-slate-700">
+          These podcast rows in the targets sheet weren&apos;t recognised: {podcasts.unknownTargets.join("; ")}. Name them like &quot;Podcast - CCWS&quot; or
+          &quot;Podcast - All&quot;, with the metric Episodes, Views, Likes or Comments.
+        </p>
+      )}
       {podcasts.unreadable.length > 0 && (
         <p className="text-sm text-slate-700">The YouTube videos of {podcasts.unreadable.join(" and ")} couldn&apos;t be read. Try Refresh in a few minutes.</p>
       )}

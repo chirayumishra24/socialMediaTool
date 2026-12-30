@@ -141,8 +141,8 @@ test("a shared link shows the podcasts only when it was made for them, without i
   const item = { id: "v", title: "Episode 1", permalink: "https://youtube.com/watch?v=v", publishedAt: "2026-12-08T00:00:00Z", clip: false, school: "ccws", views: 5, likes: 1, comments: 0 };
   const cell = { episodes: 1, views: 5, likes: 1, comments: 0, clips: 0 };
   const podcasts = {
-    schools: [{ key: "ccws", label: "CCWS" }], rows: [{ school: "ccws", label: "CCWS", weekly: cell, monthly: null }],
-    total: { weekly: cell, monthly: null }, items: { weekly: [{ ...item, setBy: "SECRET" }], monthly: [] }, unreadable: [], setBy: "SECRET",
+    schools: [{ key: "ccws", label: "CCWS" }], rows: [{ school: "ccws", label: "CCWS", weekly: cell, monthly: null, targets: { weekly: { views: { target: "10", difference: -5, status: "behind" } }, monthly: {} } }],
+    total: { weekly: cell, monthly: null, targets: { weekly: {}, monthly: {} } }, unknownTargets: ["SECRET"], items: { weekly: [{ ...item, setBy: "SECRET" }], monthly: [] }, unreadable: [], setBy: "SECRET",
   };
   const report = { week: {}, month: {}, fetchedAt: "x", brands: [], rows: [], boosts: [], podcasts };
   const shared = toSharedReport(report, { brandKeys: ["podcasts"], platforms: ["youtube"] });

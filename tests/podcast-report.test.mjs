@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { addMissingBranches } from "../src/lib/target-report.js";
+import { parseTargetDashboardCsv, splitSheetRows } from "../src/lib/targets-sheet.js";
 import {
+  podcastSheetRows,
   PODCAST_CHANNELS, buildPodcastReport, isPodcastClip, isPodcastPlaylist, podcastsOf, readSince, validatePodcastSchool,
 } from "../src/lib/podcast-report.js";
 
@@ -80,6 +83,42 @@ test("the section counts episodes per school, keeps teasers apart and adds them 
   assert.deepEqual([cut.rows[0].weekly.episodes, cut.rows[1].monthly, cut.total.monthly, cut.rows[3].monthly.episodes], [1, null, null, 0]);
   const failed = buildPodcastReport(load(null), WINDOWS);
   assert.deepEqual([failed.rows[0].weekly, failed.rows[3].weekly.episodes, failed.total.weekly, failed.unreadable], [null, 0, null, [GROUP.name]]);
+});
+
+test("podcast targets in the sheet reach the podcasts and never a school's own rows", () => {
+  const { rows, podcastRows } = splitSheetRows(parseTargetDashboardCsv([
+    ",Brand,Metric,Weekly Target,Monthly Target",
+    ",CCIS - YouTube,Views,1500,8000-10000",
+    ",Podcast - CCWS,Episodes,1,4", ",,Views,1k,3k",
+    ",CCHS Podcast - YouTube,Episodes,,2",
+    ",Podcast - All,Views,2000,5000",
+    ",Podcast - CCSH,Views,1,1", ",Podcast - CCIS,Subscribers,5,20",
+  ].join("\n")));
+  assert.deepEqual(rows.map((r) => r.id), ["ccis__youtube__views"]);
+  // CCWS has no rows of its own here, so it still follows the CCIS targets.
+  assert.equal(addMissingBranches(rows).find((r) => r.id === "ccws__youtube__views").weekly.display, "1500");
+
+  const podcasts = podcastsOf(GROUP, [
+    video("a", "Podcast Episode 7 CCWS", "2026-12-05", 300, 660),
+    video("c", "Podcast Episode 6 CCHS", "2026-11-21", 600, 1907),
+  ], []);
+  const loaded = [{ channel: GROUP, podcasts, since: null }, { channel: CCIS, podcasts: [], since: null }];
+  const report = buildPodcastReport(loaded, WINDOWS, podcastRows);
+  const [ccws, cchs, playbox] = report.rows;
+  assert.deepEqual(ccws.targets.weekly, {
+    episodes: { target: "1", difference: 0, status: "achieved" }, views: { target: "1k", difference: -340, status: "behind" },
+  });
+  assert.deepEqual(cchs.targets, { weekly: {}, monthly: { episodes: { target: "2", difference: -1, status: "behind" } } });
+  assert.deepEqual(playbox.targets, { weekly: {}, monthly: {} });
+  assert.deepEqual(report.total.targets.monthly.views, { target: "5000", difference: -3093, status: "behind" });
+  assert.deepEqual(report.unknownTargets, ["Podcast - CCSH: Views", "Podcast - CCIS: Subscribers"]);
+
+  const back = podcastSheetRows(report, podcastRows);
+  assert.deepEqual(back.map((r) => [r.brand, r.metric, r.weekly, r.monthly]), [
+    ["Podcast - CCWS", "Episodes", 1, 0], ["Podcast - CCWS", "Views", 660, 0],
+    ["CCHS Podcast - YouTube", "Episodes", 0, 1], ["Podcast - All", "Views", 660, 1907],
+  ]);
+  assert.equal(podcastSheetRows({ error: "Down" }, podcastRows.slice(0, 1))[0].weekly, null);
 });
 
 test("readSince and validatePodcastSchool", () => {

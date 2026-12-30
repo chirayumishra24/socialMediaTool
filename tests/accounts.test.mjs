@@ -68,3 +68,15 @@ dynTest("registerDynamicAccounts exposes dynamic accounts via getAllAccounts & p
   accountsMod.registerDynamicAccounts([], { replace: true });
   dynAssert.equal(accountsMod.parseAccountId("dyn_brand"), null);
 });
+
+dynTest("the CCIS targets tick is saved, kept when a save leaves it out, and can be cleared", async () => {
+  // In memory only: never reach a real Firestore from a test.
+  for (const k of ["FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"]) delete process.env[k];
+  const { saveDynamicAccount, deleteDynamicAccount } = await import("../src/lib/meta/account-store.js");
+  const base = { id: "tick-test", name: "Tick Test" };
+  dynAssert.equal((await saveDynamicAccount(base)).ccisInstagramTargets, false);
+  dynAssert.equal((await saveDynamicAccount({ ...base, ccisInstagramTargets: true })).ccisInstagramTargets, true);
+  dynAssert.equal((await saveDynamicAccount(base)).ccisInstagramTargets, true);
+  dynAssert.equal((await saveDynamicAccount({ ...base, ccisInstagramTargets: false })).ccisInstagramTargets, false);
+  await deleteDynamicAccount("tick-test");
+});
